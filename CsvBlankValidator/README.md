@@ -27,6 +27,11 @@ Missing:
    (starts with `N/A`, `NA`, `NULL`; empty and spaces-only cells always count).
 3. Run the script and pick the CSV. Results show in a resizable window with a filter box (shows only the row blocks containing the text),
    **Copy shown** and **Save shown...** buttons.
+4. Click **Export HTML...** to save a single self-contained `.html` report (opens in your browser)
+   that you can email or share. It has summary cards, a search box and status filters
+   (Duplicate also blank / No duplicate / Duplicate has value), and prints cleanly.
+   The page layout lives in `ReportTemplate.html` (keep it next to the script); edit its
+   styles freely, but keep the `{{TITLE}}` and `{{REPORT_DATA}}` placeholders.
 
 ## Settings (top of the script)
 

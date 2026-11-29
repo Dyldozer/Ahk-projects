@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<!--
+  Template for CsvBlankValidator's "Export HTML..." button.
+  The script replaces {{TITLE}} and {{REPORT_DATA}}; everything else can be restyled freely.
+-->
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --card: #ffffff;
+    --text: #1d2433;
+    --muted: #667085;
+    --border: #e3e6eb;
+    --accent: #2f5bd3;
+    --red: #b42318;    --red-bg: #fdecea;
+    --amber: #a15c07;  --amber-bg: #fef4e2;
+    --green: #127a3e;  --green-bg: #e6f5ec;
+    --gray: #475467;   --gray-bg: #eef0f3;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.5 "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+  }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 32px 16px 48px; }
+  header h1 { margin: 0 0 4px; font-size: 24px; font-weight: 600; }
+  header .meta { color: var(--muted); }
+  header .meta span + span::before { content: "\00b7"; margin: 0 8px; }
+
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px;
+    margin: 24px 0;
+  }
+  .stat {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .stat .num { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stat .lbl { color: var(--muted); font-size: 13px; }
+  .stat.red .num { color: var(--red); }
+  .stat.amber .num { color: var(--amber); }
+  .stat.green .num { color: var(--green); }
+
+  .toolbar {
+    position: sticky; top: 0; z-index: 5;
+    background: var(--bg);
+    padding: 12px 0;
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    border-bottom: 1px solid var(--border);
+  }
+  .search {
+    flex: 1 1 280px;
+    padding: 9px 12px;
+    font: inherit;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--card);
+  }
+  .search:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    font: inherit; font-size: 13px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text);
+    cursor: pointer;
+  }
+  .chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .count { color: var(--muted); font-size: 13px; margin-left: auto; }
+
+  .list { margin-top: 16px; display: grid; gap: 10px; }
+  .row {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .row h2 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+  .row h2 .rownum { color: var(--muted); font-weight: 400; margin-left: 6px; }
+  .row .label { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 4px; }
+  .row ul { list-style: none; margin: 0; padding: 0; }
+  .row li {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline;
+    padding: 5px 0;
+    border-top: 1px solid var(--border);
+  }
+  .row li:first-child { border-top: 0; }
+  .col { font-weight: 600; min-width: 140px; }
+  .msg { color: var(--muted); flex: 1 1 200px; }
+  .tag { font-size: 12px; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+  .tag.dupblank { color: var(--red); background: var(--red-bg); }
+  .tag.nodup    { color: var(--amber); background: var(--amber-bg); }
+  .tag.dupvalue { color: var(--green); background: var(--green-bg); }
+  .tag.noarea   { color: var(--gray); background: var(--gray-bg); }
+  mark { background: #fff1a8; padding: 0 1px; border-radius: 2px; }
+
+  .empty { text-align: center; color: var(--muted); padding: 40px 0; }
+  .more { display: block; margin: 16px auto 0; font: inherit; padding: 8px 18px; border-radius: 8px;
+          border: 1px solid var(--border); background: var(--card); cursor: pointer; }
+  footer { margin-top: 32px; color: var(--muted); font-size: 12px; text-align: center; }
+
+  @media print {
+    body { background: #fff; }
+    .toolbar, .more { display: none; }
+    .row, .stat { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Data Validation Report</h1>
+    <div class="meta" id="meta"></div>
+  </header>
+
+  <section class="stats" id="stats"></section>
+
+  <div class="toolbar">
+    <input class="search" id="search" type="search" placeholder="Search area, row or column..." autocomplete="off">
+    <div class="chips" id="chips"></div>
+    <span class="count" id="count"></span>
+  </div>
+
+  <main class="list" id="list"></main>
+  <button class="more" id="more" hidden>Show more</button>
+
+  <footer id="footer"></footer>
+</div>
+
+<script id="report-data" type="application/json">{{REPORT_DATA}}</script>
+<script>
+(function () {
+  var D = JSON.parse(document.getElementById("report-data").textContent);
+  var S = D.stats;
+  var PAGE = 300;
+
+  var STATUS = {
+    dupblank: "Duplicate also blank",
+    nodup:    "No duplicate",
+    dupvalue: "Duplicate has value",
+    noarea:   "No " + D.areaLabel.toLowerCase()
+  };
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function fmt(n) { return Number(n).toLocaleString(); }
+
+  // Header
+  var meta = document.getElementById("meta");
+  [D.file, "Generated " + D.generated,
+   S.maxRow > 0 ? "Checked up to row " + fmt(S.maxRow) : "All rows checked"]
+    .forEach(function (t) { meta.appendChild(el("span", null, t)); });
+
+  // Stat cards
+  var stats = document.getElementById("stats");
+  [[S.checked, "Rows checked", ""],
+   [S.withBlanks, "Rows with blanks", ""],
+   [S.blankFields, "Blank fields", ""],
+   [S.dupblank, "Duplicate also blank", "red"],
+   [S.nodup, "No duplicate", "amber"],
+   [S.dupvalue, "Duplicate has value", "green"]]
+    .forEach(function (s) {
+      var c = el("div", "stat " + s[2]);
+      c.appendChild(el("div", "num", fmt(s[0])));
+      c.appendChild(el("div", "lbl", s[1]));
+      stats.appendChild(c);
+    });
+
+  // Filter chips
+  var current = "all";
+  var chips = document.getElementById("chips");
+  var chipDefs = [["all", "All"], ["dupblank", STATUS.dupblank], ["nodup", STATUS.nodup], ["dupvalue", STATUS.dupvalue]];
+  if (S.noarea > 0) chipDefs.push(["noarea", STATUS.noarea]);
+  chipDefs.forEach(function (c) {
+    var b = el("button", "chip", c[1]);
+    b.type = "button";
+    b.setAttribute("aria-pressed", c[0] === current ? "true" : "false");
+    b.addEventListener("click", function () {
+      current = c[0];
+      Array.prototype.forEach.call(chips.children, function (x) { x.setAttribute("aria-pressed", "false"); });
+      b.setAttribute("aria-pressed", "true");
+      apply();
+    });
+    chips.appendChild(b);
+  });
+
+  // Footer
+  var foot = [];
+  if (D.ignored) foot.push("Ignored columns: " + D.ignored);
+  foot.push("Blank = empty, spaces only, or a placeholder value such as N/A or NULL.");
+  document.getElementById("footer").textContent = foot.join("  ·  ");
+
+  // Search + render
+  var list = document.getElementById("list");
+  var more = document.getElementById("more");
+  var countEl = document.getElementById("count");
+  var search = document.getElementById("search");
+  var filtered = [], shown = 0, term = "";
+
+  function highlight(parent, text) {
+    if (!term) { parent.textContent = text; return; }
+    var lower = text.toLowerCase(), pos = 0, i;
+    while ((i = lower.indexOf(term, pos)) !== -1) {
+      parent.appendChild(document.createTextNode(text.slice(pos, i)));
+      parent.appendChild(el("mark", null, text.slice(i, i + term.length)));
+      pos = i + term.length;
+    }
+    parent.appendChild(document.createTextNode(text.slice(pos)));
+  }
+
+  function apply() {
+    term = search.value.trim().toLowerCase();
+    filtered = [];
+    D.rows.forEach(function (r) {
+      var items = current === "all" ? r.i : r.i.filter(function (it) { return it[2] === current; });
+      if (!items.length) return;
+      if (term) {
+        var head = (r.t + " row " + r.r).toLowerCase();
+        if (head.indexOf(term) === -1) {
+          items = items.filter(function (it) { return (it[0] + " " + it[1]).toLowerCase().indexOf(term) !== -1; });
+          if (!items.length) return;
+        }
+      }
+      filtered.push({ t: r.t, r: r.r, i: items });
+    });
+    list.textContent = "";
+    shown = 0;
+    renderMore();
+  }
+
+  function renderMore(all) {
+    var frag = document.createDocumentFragment();
+    var end = all ? filtered.length : Math.min(filtered.length, shown + PAGE);
+    for (var k = shown; k < end; k++) {
+      var r = filtered[k];
+      var card = el("article", "row");
+      var h = el("h2");
+      highlight(h, r.t);
+      h.appendChild(el("span", "rownum", "Row " + r.r));
+      card.appendChild(h);
+      card.appendChild(el("div", "label", "Missing"));
+      var ul = el("ul");
+      r.i.forEach(function (it) {
+        var li = el("li");
+        var col = el("span", "col"); highlight(col, it[0]);
+        var msg = el("span", "msg"); highlight(msg, it[1]);
+        li.appendChild(col);
+        li.appendChild(msg);
+        li.appendChild(el("span", "tag " + it[2], STATUS[it[2]] || it[2]));
+        ul.appendChild(li);
+      });
+      card.appendChild(ul);
+      frag.appendChild(card);
+    }
+    list.appendChild(frag);
+    shown = end;
+
+    if (!filtered.length) {
+      list.appendChild(el("div", "empty", D.rows.length ? "No rows match." : "No blank fields found."));
+    }
+    more.hidden = shown >= filtered.length;
+    more.textContent = "Show more (" + fmt(filtered.length - shown) + " left)";
+    countEl.textContent = (filtered.length === D.rows.length && !term && current === "all")
+      ? fmt(D.rows.length) + " rows"
+      : fmt(filtered.length) + " of " + fmt(D.rows.length) + " rows";
+  }
+
+  var timer;
+  search.addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(apply, 150); });
+  more.addEventListener("click", function () { renderMore(); });
+  window.addEventListener("beforeprint", function () { renderMore(true); });
+
+  apply();
+})();
+</script>
+</body>
+</html>

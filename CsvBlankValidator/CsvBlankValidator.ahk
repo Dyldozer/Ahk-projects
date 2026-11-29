@@ -95,8 +95,8 @@ Main() {
     ; ---- Validate -------------------------------------------------------------
     groupBlankCache := Map()      ; "area`tcol" -> number of rows in group blank in col
     groupBlankCache.CaseSense := AreaCaseSense ? "On" : "Off"
-    results := []
-    rowsWithBlanks := 0
+    results := []                 ; one text block per row that has blanks
+    blankFieldCount := 0
     noDupCount := 0, dupAlsoBlankCount := 0, dupHasValueCount := 0
 
     for idx, rec in rows {
@@ -105,8 +105,7 @@ Main() {
 
         area := Trim(GetField(rec.fields, AreaColumn))
         areaBlank := IsBlank(area, blankLookup)
-        label := areaBlank ? "Line " rec.line " (no " names[AreaColumn] ")" : area
-        hadBlank := false
+        items := []
 
         Loop numCols {
             c := A_Index
@@ -114,14 +113,13 @@ Main() {
                 continue
             if !IsBlank(GetField(rec.fields, c), blankLookup)
                 continue
-            hadBlank := true
 
             if (c = AreaColumn) {
-                results.Push(label " is missing " names[c] " - cannot check duplicates  [line " rec.line "]")
+                items.Push(names[c] " - cannot check duplicates")
                 continue
             }
             if areaBlank {
-                results.Push(label " is missing " names[c] " - no " names[AreaColumn] " to check duplicates  [line " rec.line "]")
+                items.Push(names[c] " - no " names[AreaColumn] " to check duplicates")
                 continue
             }
 
@@ -151,10 +149,17 @@ Main() {
                 dupMsg := Plural(dupCount, "duplicate") ", " alsoBlank " also blank"
                 dupHasValueCount++
             }
-            results.Push(label " is missing " names[c] " - " dupMsg "  [line " rec.line "]")
+            items.Push(names[c] " - " dupMsg)
         }
-        if hadBlank
-            rowsWithBlanks++
+
+        if items.Length {
+            blankFieldCount += items.Length
+            title := areaBlank ? "NO " StrUpper(names[AreaColumn]) : area
+            block := "[" title " (ROW " rec.row ")]`r`nMissing:"
+            for item in items
+                block .= "`r`n  " item
+            results.Push(block)
+        }
     }
     ToolTip()
 
@@ -164,8 +169,8 @@ Main() {
             dupAreas++
 
     summary := "File: " path "`n"
-        . "Rows checked: " rows.Length "    Rows with blanks: " rowsWithBlanks
-        . "    Blank fields: " results.Length "    Areas with duplicates: " dupAreas "`n"
+        . "Rows checked: " rows.Length "    Rows with blanks: " results.Length
+        . "    Blank fields: " blankFieldCount "    Areas with duplicates: " dupAreas "`n"
         . "Blanks with no duplicate: " noDupCount
         . "    Duplicate has a value: " dupHasValueCount
         . "    Duplicate(s) all blank: " dupAlsoBlankCount
@@ -173,13 +178,13 @@ Main() {
     ShowResults(path, summary, results)
 }
 
-; Reads the CSV into an array of {line, fields}. Handles quoted fields,
+; Reads the CSV into an array of {row, fields}. Handles quoted fields,
 ; including delimiters, escaped quotes ("") and line breaks inside quotes.
 ReadCsvRecords(path, delim) {
     records := []
     pending := ""
     pendingQuotes := 0
-    startLine := 0
+    rowNum := 0          ; spreadsheet row number (header = row 1), matches Excel
 
     Loop Read path {
         line := A_LoopReadLine
@@ -191,21 +196,21 @@ ReadCsvRecords(path, delim) {
         } else {
             pending := line
             pendingQuotes := q
-            startLine := A_Index
         }
 
         if Mod(pendingQuotes, 2)     ; unbalanced quotes: record continues on next line
             continue
 
+        rowNum++
         if (Trim(pending, " `t" delim) != "")
-            records.Push({line: startLine, fields: ParseCsvLine(pending, delim)})
+            records.Push({row: rowNum, fields: ParseCsvLine(pending, delim)})
         pending := "", pendingQuotes := 0
 
         if (Mod(A_Index, 5000) = 0)
             ToolTip("Reading line " A_Index "...")
     }
-    if (pending != "")
-        records.Push({line: startLine, fields: ParseCsvLine(pending, delim)})
+    if (pending != "")   ; file ended inside an unclosed quote
+        records.Push({row: rowNum + 1, fields: ParseCsvLine(pending, delim)})
     ToolTip()
     return records
 }
@@ -258,7 +263,7 @@ Plural(n, word) => n " " word (n = 1 ? "" : "s")
 ; ---------------------------- RESULTS WINDOW ---------------------------------
 
 ShowResults(path, summary, results) {
-    allText := results.Length ? JoinLines(results) : "No blank fields found."
+    allText := results.Length ? JoinBlocks(results) : "No blank fields found."
 
     g := Gui("+Resize +MinSize700x400", "CSV Validation Results")
     g.MarginX := 10, g.MarginY := 10
@@ -267,7 +272,7 @@ ShowResults(path, summary, results) {
 
     g.Add("Text", "xm y+10 Section", "Filter:")
     filterCtl := g.Add("Edit", "ys-3 x+5 w400")
-    countCtl := g.Add("Text", "ys x+10 w300", results.Length " lines")
+    countCtl := g.Add("Text", "ys x+10 w300", results.Length " rows")
 
     g.SetFont("s10", "Consolas")
     out := g.Add("Edit", "xm y+10 w1000 h550 ReadOnly Multi HScroll VScroll -Wrap", "")
@@ -292,15 +297,15 @@ ShowResults(path, summary, results) {
         term := Trim(filterCtl.Value)
         if (term = "") {
             out.Value := allText
-            countCtl.Value := results.Length " lines"
+            countCtl.Value := results.Length " rows"
             return
         }
         shown := []
-        for line in results
-            if InStr(line, term)
-                shown.Push(line)
-        out.Value := shown.Length ? JoinLines(shown) : "(no lines match)"
-        countCtl.Value := shown.Length " of " results.Length " lines"
+        for block in results            ; keep whole row blocks that contain the text
+            if InStr(block, term)
+                shown.Push(block)
+        out.Value := shown.Length ? JoinBlocks(shown) : "(no rows match)"
+        countCtl.Value := shown.Length " of " results.Length " rows"
     }
 
     SaveResults(*) {
@@ -327,10 +332,10 @@ ShowResults(path, summary, results) {
     }
 }
 
-JoinLines(arr) {
+JoinBlocks(arr) {
     text := ""
-    VarSetStrCapacity(&text, arr.Length * 80)
-    for line in arr
-        text .= line "`r`n"
+    VarSetStrCapacity(&text, arr.Length * 120)
+    for block in arr
+        text .= block "`r`n`r`n"
     return RTrim(text, "`r`n")
 }

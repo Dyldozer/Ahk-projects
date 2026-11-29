@@ -37,6 +37,8 @@ AreaColumn     := 3      ; Column that identifies the row (area designation)
 HasHeaderRow   := true   ; true = skip the first line of the CSV
 Delimiter      := ","    ; Use "`t" for tab-separated files
 AreaCaseSense  := false  ; false = "Bluffington" and "BLUFFINGTON" are duplicates
+MaxRow         := 0      ; Last spreadsheet row to check (header = row 1). 0 = check every row.
+                         ; Duplicates are still looked up across the whole file.
 
 ; -----------------------------------------------------------------------------
 
@@ -116,7 +118,11 @@ Main() {
     blankFieldCount := 0
     noDupCount := 0, dupAlsoBlankCount := 0, dupHasValueCount := 0
 
+    checkedCount := 0
     for idx, rec in rows {
+        if (MaxRow > 0 && rec.row > MaxRow)
+            break
+        checkedCount++
         if (Mod(idx, 2000) = 0)
             ToolTip("Validating row " idx " of " rows.Length "...")
 
@@ -186,7 +192,7 @@ Main() {
             dupAreas++
 
     summary := "File: " path "`n"
-        . "Rows checked: " rows.Length "    Rows with blanks: " results.Length
+        . "Rows checked: " checkedCount (MaxRow > 0 ? " (up to row " MaxRow ")" : "") "    Rows with blanks: " results.Length
         . "    Blank fields: " blankFieldCount "    Areas with duplicates: " dupAreas "`n"
         . "Blanks with no duplicate: " noDupCount
         . "    Duplicate has a value: " dupHasValueCount

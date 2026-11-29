@@ -105,7 +105,7 @@ Main() {
 
         area := Trim(GetField(rec.fields, AreaColumn))
         areaBlank := IsBlank(area, blankLookup)
-        label := areaBlank ? "Line " rec.line " (no " names[AreaColumn] ")" : area
+        label := areaBlank ? "Row " rec.row " (no " names[AreaColumn] ")" : area
         hadBlank := false
 
         Loop numCols {
@@ -117,11 +117,11 @@ Main() {
             hadBlank := true
 
             if (c = AreaColumn) {
-                results.Push(label " is missing " names[c] " - cannot check duplicates  [line " rec.line "]")
+                results.Push(label " is missing " names[c] " - cannot check duplicates  [row " rec.row "]")
                 continue
             }
             if areaBlank {
-                results.Push(label " is missing " names[c] " - no " names[AreaColumn] " to check duplicates  [line " rec.line "]")
+                results.Push(label " is missing " names[c] " - no " names[AreaColumn] " to check duplicates  [row " rec.row "]")
                 continue
             }
 
@@ -151,7 +151,7 @@ Main() {
                 dupMsg := Plural(dupCount, "duplicate") ", " alsoBlank " also blank"
                 dupHasValueCount++
             }
-            results.Push(label " is missing " names[c] " - " dupMsg "  [line " rec.line "]")
+            results.Push(label " is missing " names[c] " - " dupMsg "  [row " rec.row "]")
         }
         if hadBlank
             rowsWithBlanks++
@@ -173,13 +173,13 @@ Main() {
     ShowResults(path, summary, results)
 }
 
-; Reads the CSV into an array of {line, fields}. Handles quoted fields,
+; Reads the CSV into an array of {row, fields}. Handles quoted fields,
 ; including delimiters, escaped quotes ("") and line breaks inside quotes.
 ReadCsvRecords(path, delim) {
     records := []
     pending := ""
     pendingQuotes := 0
-    startLine := 0
+    rowNum := 0          ; spreadsheet row number (header = row 1), matches Excel
 
     Loop Read path {
         line := A_LoopReadLine
@@ -191,21 +191,21 @@ ReadCsvRecords(path, delim) {
         } else {
             pending := line
             pendingQuotes := q
-            startLine := A_Index
         }
 
         if Mod(pendingQuotes, 2)     ; unbalanced quotes: record continues on next line
             continue
 
+        rowNum++
         if (Trim(pending, " `t" delim) != "")
-            records.Push({line: startLine, fields: ParseCsvLine(pending, delim)})
+            records.Push({row: rowNum, fields: ParseCsvLine(pending, delim)})
         pending := "", pendingQuotes := 0
 
         if (Mod(A_Index, 5000) = 0)
             ToolTip("Reading line " A_Index "...")
     }
-    if (pending != "")
-        records.Push({line: startLine, fields: ParseCsvLine(pending, delim)})
+    if (pending != "")   ; file ended inside an unclosed quote
+        records.Push({row: rowNum + 1, fields: ParseCsvLine(pending, delim)})
     ToolTip()
     return records
 }

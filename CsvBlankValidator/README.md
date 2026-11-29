@@ -5,10 +5,10 @@ to name the row. For each blank it looks for other rows with the same area and r
 whether a duplicate exists and whether the duplicate is also blank.
 
 ```
-Bluffington is missing Region - 1 duplicate, also blank  [line 2]
-Bluffington is missing Zip - 1 duplicate, it has a value  [line 3]
-Springfield is missing Region - 1 duplicate, it has a value  [line 5]
-Shelbyville is missing Region - no duplicate  [line 6]
+Bluffington is missing Region - 1 duplicate, also blank  [row 2]
+Bluffington is missing Zip - 1 duplicate, it has a value  [row 3]
+Springfield is missing Region - 1 duplicate, it has a value  [row 5]
+Shelbyville is missing Region - no duplicate  [row 6]
 ```
 
 ## Use
@@ -33,4 +33,4 @@ Shelbyville is missing Region - no duplicate  [line 6]
 | `AreaCaseSense` | `false` | Whether area matching is case-sensitive |
 
 Quoted fields (commas, `""` quotes and line breaks inside quotes) are handled.
-`[line N]` is the line in the file, so you can find the row. `sample.csv` is a small test file.
+`[row N]` is the line in the file, so you can find the row. `sample.csv` is a small test file.

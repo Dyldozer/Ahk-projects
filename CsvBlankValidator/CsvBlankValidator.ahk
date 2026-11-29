@@ -30,7 +30,7 @@ BlankValues := [
 ]
 
 ; Columns that are allowed to be blank and should never be reported.
-; Use column numbers, e.g. [7, 12]
+; Use column numbers or column names, e.g. [7, 12] or [7, "Notes"]
 IgnoreColumns := []
 
 AreaColumn     := 3      ; Column that identifies the row (area designation)
@@ -53,10 +53,6 @@ Main() {
     for v in BlankValues
         blankLookup[Trim(v)] := true
 
-    ignore := Map()
-    for c in IgnoreColumns
-        ignore[c] := true
-
     ; ---- Read and parse -------------------------------------------------------
     rows := ReadCsvRecords(path, Delimiter)
     header := []
@@ -78,6 +74,27 @@ Main() {
         if (n = "")
             n := "Column " A_Index
         names.Push(n)
+    }
+
+    ; ---- Columns to ignore (numbers, "7", or column names) --------------------
+    ignore := Map()
+    unmatchedIgnore := []
+    for entry in IgnoreColumns {
+        e := Trim(String(entry))
+        col := 0
+        if IsInteger(e) {
+            col := Integer(e)
+        } else {
+            for i, n in names
+                if (n = e) {          ; not case-sensitive
+                    col := i
+                    break
+                }
+        }
+        if (col >= 1 && col <= numCols)
+            ignore[col] := true
+        else
+            unmatchedIgnore.Push(e)
     }
 
     ; ---- Index rows by area ---------------------------------------------------
@@ -174,6 +191,18 @@ Main() {
         . "Blanks with no duplicate: " noDupCount
         . "    Duplicate has a value: " dupHasValueCount
         . "    Duplicate(s) all blank: " dupAlsoBlankCount
+    if ignore.Count {
+        ignoredNames := ""
+        for col in ignore
+            ignoredNames .= (ignoredNames = "" ? "" : ", ") names[col] " (" col ")"
+        summary .= "`nIgnored columns: " ignoredNames
+    }
+    if unmatchedIgnore.Length {
+        bad := ""
+        for e in unmatchedIgnore
+            bad .= (bad = "" ? "" : ", ") e
+        summary .= "`nWARNING - IgnoreColumns entries that match no column: " bad
+    }
 
     ShowResults(path, summary, results)
 }
@@ -268,7 +297,7 @@ ShowResults(path, summary, results) {
     g := Gui("+Resize +MinSize700x400", "CSV Validation Results")
     g.MarginX := 10, g.MarginY := 10
     g.SetFont("s10", "Segoe UI")
-    summaryCtl := g.Add("Text", "w1000 r3", summary)
+    summaryCtl := g.Add("Text", "w1000 r5", summary)
 
     g.Add("Text", "xm y+10 Section", "Filter:")
     filterCtl := g.Add("Edit", "ys-3 x+5 w400")

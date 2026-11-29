@@ -114,9 +114,10 @@ Main() {
     ; ---- Validate -------------------------------------------------------------
     groupBlankCache := Map()      ; "area`tcol" -> number of rows in group blank in col
     groupBlankCache.CaseSense := AreaCaseSense ? "On" : "Off"
-    results := []                 ; one text block per row that has blanks
+    results := []                 ; one text block per row that has blanks (GUI)
+    reportRows := []              ; same data, structured (HTML export)
     blankFieldCount := 0
-    noDupCount := 0, dupAlsoBlankCount := 0, dupHasValueCount := 0
+    noDupCount := 0, dupAlsoBlankCount := 0, dupHasValueCount := 0, noAreaCount := 0
 
     checkedCount := 0
     for idx, rec in rows {
@@ -129,6 +130,7 @@ Main() {
         area := Trim(GetField(rec.fields, AreaColumn))
         areaBlank := IsBlank(area, blankLookup)
         items := []
+        sItems := []
 
         Loop numCols {
             c := A_Index
@@ -139,10 +141,15 @@ Main() {
 
             if (c = AreaColumn) {
                 items.Push(names[c] " - cannot check duplicates")
+                sItems.Push([names[c], "cannot check duplicates", "noarea"])
+                noAreaCount++
                 continue
             }
             if areaBlank {
-                items.Push(names[c] " - no " names[AreaColumn] " to check duplicates")
+                msg := "no " names[AreaColumn] " to check duplicates"
+                items.Push(names[c] " - " msg)
+                sItems.Push([names[c], msg, "noarea"])
+                noAreaCount++
                 continue
             }
 
@@ -160,19 +167,23 @@ Main() {
             alsoBlank := groupBlankCache[cacheKey] - 1   ; exclude this row
 
             if (dupCount = 0) {
-                dupMsg := "no duplicate"
+                dupMsg := "no duplicate", status := "nodup"
                 noDupCount++
             } else if (alsoBlank = 0) {
                 dupMsg := Plural(dupCount, "duplicate") ", " (dupCount = 1 ? "it has a value" : "none also blank")
+                status := "dupvalue"
                 dupHasValueCount++
             } else if (alsoBlank = dupCount) {
                 dupMsg := Plural(dupCount, "duplicate") ", " (dupCount = 1 ? "also blank" : "all also blank")
+                status := "dupblank"
                 dupAlsoBlankCount++
             } else {
                 dupMsg := Plural(dupCount, "duplicate") ", " alsoBlank " also blank"
+                status := "dupvalue"
                 dupHasValueCount++
             }
             items.Push(names[c] " - " dupMsg)
+            sItems.Push([names[c], dupMsg, status])
         }
 
         if items.Length {
@@ -182,6 +193,7 @@ Main() {
             for item in items
                 block .= "`r`n  " item
             results.Push(block)
+            reportRows.Push({title: title, row: rec.row, items: sItems})
         }
     }
     ToolTip()
@@ -197,8 +209,8 @@ Main() {
         . "Blanks with no duplicate: " noDupCount
         . "    Duplicate has a value: " dupHasValueCount
         . "    Duplicate(s) all blank: " dupAlsoBlankCount
+    ignoredNames := ""
     if ignore.Count {
-        ignoredNames := ""
         for col in ignore
             ignoredNames .= (ignoredNames = "" ? "" : ", ") names[col] " (" col ")"
         summary .= "`nIgnored columns: " ignoredNames
@@ -210,7 +222,20 @@ Main() {
         summary .= "`nWARNING - IgnoreColumns entries that match no column: " bad
     }
 
-    ShowResults(path, summary, results)
+    SplitPath(path, &fileName)
+    report := {
+        file: fileName,
+        areaLabel: names[AreaColumn],
+        rows: reportRows,
+        stats: [
+            ["checked", checkedCount], ["withBlanks", results.Length], ["blankFields", blankFieldCount],
+            ["dupAreas", dupAreas], ["nodup", noDupCount], ["dupvalue", dupHasValueCount],
+            ["dupblank", dupAlsoBlankCount], ["noarea", noAreaCount], ["maxRow", MaxRow]
+        ],
+        ignored: ignoredNames
+    }
+
+    ShowResults(path, summary, results, report)
 }
 
 ; Reads the CSV into an array of {row, fields}. Handles quoted fields,
@@ -297,7 +322,7 @@ Plural(n, word) => n " " word (n = 1 ? "" : "s")
 
 ; ---------------------------- RESULTS WINDOW ---------------------------------
 
-ShowResults(path, summary, results) {
+ShowResults(path, summary, results, report) {
     allText := results.Length ? JoinBlocks(results) : "No blank fields found."
 
     g := Gui("+Resize +MinSize700x400", "CSV Validation Results")
@@ -317,11 +342,13 @@ ShowResults(path, summary, results) {
     g.SetFont("s10", "Segoe UI")
     copyBtn := g.Add("Button", "xm w110", "Copy shown")
     saveBtn := g.Add("Button", "x+10 w110", "Save shown...")
+    htmlBtn := g.Add("Button", "x+10 w130", "Export HTML...")
     closeBtn := g.Add("Button", "x+10 w110", "Close")
 
     filterCtl.OnEvent("Change", ApplyFilter)
     copyBtn.OnEvent("Click", (*) => (A_Clipboard := out.Value, ToolTip("Copied"), SetTimer(() => ToolTip(), -1000)))
     saveBtn.OnEvent("Click", SaveResults)
+    htmlBtn.OnEvent("Click", (*) => ExportHtml(path, report))
     closeBtn.OnEvent("Click", (*) => ExitApp())
     g.OnEvent("Close", (*) => ExitApp())
     g.OnEvent("Escape", (*) => ExitApp())
@@ -362,7 +389,7 @@ ShowResults(path, summary, results) {
         summaryCtl.Move(, , w - 20)
         out.GetPos(, &oy)
         out.Move(, , w - 20, h - oy - 50)
-        for btn in [copyBtn, saveBtn, closeBtn]
+        for btn in [copyBtn, saveBtn, htmlBtn, closeBtn]
             btn.Move(, h - 40)
     }
 }
@@ -374,3 +401,65 @@ JoinBlocks(arr) {
         text .= block "`r`n`r`n"
     return RTrim(text, "`r`n")
 }
+
+; ---------------------------- HTML EXPORT ------------------------------------
+
+; Writes a single self-contained HTML report (all rows, with search) using
+; ReportTemplate.html from the script folder, then opens it in the browser.
+ExportHtml(csvPath, report) {
+    templatePath := A_ScriptDir "\ReportTemplate.html"
+    if !FileExist(templatePath) {
+        MsgBox("Could not find ReportTemplate.html next to the script:`n" templatePath, "Export HTML", "Icon!")
+        return
+    }
+    SplitPath(csvPath, , &dir, , &nameNoExt)
+    dest := FileSelect("S16", dir "\" nameNoExt "_validation.html", "Save HTML report", "HTML (*.html)")
+    if (dest = "")
+        return
+    if !RegExMatch(dest, "i)\.html?$")
+        dest .= ".html"
+
+    ToolTip("Building HTML report...")
+    json := '{"file":' JsonStr(report.file)
+        . ',"generated":' JsonStr(FormatTime(, "yyyy-MM-dd HH:mm"))
+        . ',"areaLabel":' JsonStr(report.areaLabel)
+        . ',"ignored":' JsonStr(report.ignored)
+        . ',"stats":{'
+    for i, pair in report.stats
+        json .= (i > 1 ? "," : "") JsonStr(pair[1]) ":" pair[2]
+    json .= '},"rows":['
+
+    body := ""
+    VarSetStrCapacity(&body, report.rows.Length * 150)
+    for i, r in report.rows {
+        body .= (i > 1 ? ",`n" : "") '{"t":' JsonStr(r.title) ',"r":' r.row ',"i":['
+        for j, it in r.items
+            body .= (j > 1 ? "," : "") "[" JsonStr(it[1]) "," JsonStr(it[2]) "," JsonStr(it[3]) "]"
+        body .= "]}"
+    }
+    json .= body "]}"
+
+    html := FileRead(templatePath, "UTF-8")
+    html := StrReplace(html, "{{TITLE}}", HtmlEsc("Data Validation - " report.file))
+    html := StrReplace(html, "{{REPORT_DATA}}", json)
+    f := FileOpen(dest, "w", "UTF-8")
+    f.Write(html)
+    f.Close()
+    ToolTip()
+    Run(dest)
+}
+
+; JSON string literal, safe to embed inside a <script> tag.
+JsonStr(s) {
+    s := StrReplace(String(s), "\", "\\")
+    s := StrReplace(s, '"', '\"')
+    s := StrReplace(s, "`r", "\r")
+    s := StrReplace(s, "`n", "\n")
+    s := StrReplace(s, "`t", "\t")
+    s := StrReplace(s, "<", "\u003c")
+    s := StrReplace(s, ">", "\u003e")
+    s := StrReplace(s, "&", "\u0026")
+    return '"' s '"'
+}
+
+HtmlEsc(s) => StrReplace(StrReplace(StrReplace(StrReplace(s, "&", "&amp;"), "<", "&lt;"), ">", "&gt;"), '"', "&quot;")

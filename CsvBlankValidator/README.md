@@ -34,7 +34,7 @@ Missing:
 |---|---|---|
 | `ColumnNames` | | Column names used in the output |
 | `BlankValues` | `N/A`, `NA`, `NULL` | Extra values treated as blank (not case-sensitive) |
-| `IgnoreColumns` | `[]` | Column numbers allowed to be blank |
+| `IgnoreColumns` | `[]` | Columns allowed to be blank, by number or name, e.g. `[7, "Notes"]` |
 | `AreaColumn` | `3` | Column that identifies the row |
 | `HasHeaderRow` | `true` | Skip the first line |
 | `Delimiter` | `","` | Use `` "`t" `` for tab-separated files |

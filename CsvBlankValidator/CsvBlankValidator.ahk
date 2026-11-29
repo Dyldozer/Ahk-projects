@@ -1,0 +1,336 @@
+#Requires AutoHotkey v2.0
+#SingleInstance Force
+
+; =============================================================================
+;  CSV Blank-Field Validator
+;  Checks every row of a CSV, reports which columns are blank, and for each
+;  blank checks other rows with the same area (column 3) to see whether a
+;  duplicate exists and whether that duplicate is also blank.
+; =============================================================================
+
+; ---------------------------- SETTINGS ---------------------------------------
+
+; Paste your column header names here, in order. These names are used in the
+; output ("Bluffington is missing Region"). Leave a name as "" (or leave the
+; list short) to fall back to the CSV's own header row, then "Column N".
+ColumnNames := [
+    "Column 1",
+    "Column 2",
+    "Area",
+    "Region",
+    "Column 5"
+]
+
+; Values (besides empty / spaces only) that count as blank. Not case-sensitive.
+; Add your own, e.g. "-", "TBD", "#N/A".
+BlankValues := [
+    "N/A",
+    "NA",
+    "NULL"
+]
+
+; Columns that are allowed to be blank and should never be reported.
+; Use column numbers, e.g. [7, 12]
+IgnoreColumns := []
+
+AreaColumn     := 3      ; Column that identifies the row (area designation)
+HasHeaderRow   := true   ; true = skip the first line of the CSV
+Delimiter      := ","    ; Use "`t" for tab-separated files
+AreaCaseSense  := false  ; false = "Bluffington" and "BLUFFINGTON" are duplicates
+
+; -----------------------------------------------------------------------------
+
+FileEncoding "UTF-8"
+Main()
+
+Main() {
+    path := FileSelect(1, , "Select the CSV file to validate", "CSV Files (*.csv; *.txt)")
+    if (path = "")
+        ExitApp()
+
+    blankLookup := Map()
+    blankLookup.CaseSense := "Off"
+    for v in BlankValues
+        blankLookup[Trim(v)] := true
+
+    ignore := Map()
+    for c in IgnoreColumns
+        ignore[c] := true
+
+    ; ---- Read and parse -------------------------------------------------------
+    rows := ReadCsvRecords(path, Delimiter)
+    header := []
+    if (HasHeaderRow && rows.Length)
+        header := rows.RemoveAt(1).fields
+
+    ; ---- Work out column count and names --------------------------------------
+    numCols := Max(ColumnNames.Length, header.Length)
+    for rec in rows
+        numCols := Max(numCols, rec.fields.Length)
+
+    names := []
+    Loop numCols {
+        n := ""
+        if (A_Index <= ColumnNames.Length)
+            n := Trim(ColumnNames[A_Index])
+        if (n = "" && A_Index <= header.Length)
+            n := Trim(header[A_Index])
+        if (n = "")
+            n := "Column " A_Index
+        names.Push(n)
+    }
+
+    ; ---- Index rows by area ---------------------------------------------------
+    areaIndex := Map()
+    areaIndex.CaseSense := AreaCaseSense ? "On" : "Off"
+    for idx, rec in rows {
+        area := Trim(GetField(rec.fields, AreaColumn))
+        if IsBlank(area, blankLookup)
+            continue
+        if !areaIndex.Has(area)
+            areaIndex[area] := []
+        areaIndex[area].Push(idx)
+    }
+
+    ; ---- Validate -------------------------------------------------------------
+    groupBlankCache := Map()      ; "area`tcol" -> number of rows in group blank in col
+    groupBlankCache.CaseSense := AreaCaseSense ? "On" : "Off"
+    results := []
+    rowsWithBlanks := 0
+    noDupCount := 0, dupAlsoBlankCount := 0, dupHasValueCount := 0
+
+    for idx, rec in rows {
+        if (Mod(idx, 2000) = 0)
+            ToolTip("Validating row " idx " of " rows.Length "...")
+
+        area := Trim(GetField(rec.fields, AreaColumn))
+        areaBlank := IsBlank(area, blankLookup)
+        label := areaBlank ? "Line " rec.line " (no " names[AreaColumn] ")" : area
+        hadBlank := false
+
+        Loop numCols {
+            c := A_Index
+            if ignore.Has(c)
+                continue
+            if !IsBlank(GetField(rec.fields, c), blankLookup)
+                continue
+            hadBlank := true
+
+            if (c = AreaColumn) {
+                results.Push(label " is missing " names[c] " - cannot check duplicates  [line " rec.line "]")
+                continue
+            }
+            if areaBlank {
+                results.Push(label " is missing " names[c] " - no " names[AreaColumn] " to check duplicates  [line " rec.line "]")
+                continue
+            }
+
+            group := areaIndex[area]
+            dupCount := group.Length - 1
+
+            cacheKey := area "`t" c
+            if !groupBlankCache.Has(cacheKey) {
+                cnt := 0
+                for rIdx in group
+                    if IsBlank(GetField(rows[rIdx].fields, c), blankLookup)
+                        cnt++
+                groupBlankCache[cacheKey] := cnt
+            }
+            alsoBlank := groupBlankCache[cacheKey] - 1   ; exclude this row
+
+            if (dupCount = 0) {
+                dupMsg := "no duplicate"
+                noDupCount++
+            } else if (alsoBlank = 0) {
+                dupMsg := Plural(dupCount, "duplicate") ", " (dupCount = 1 ? "it has a value" : "none also blank")
+                dupHasValueCount++
+            } else if (alsoBlank = dupCount) {
+                dupMsg := Plural(dupCount, "duplicate") ", " (dupCount = 1 ? "also blank" : "all also blank")
+                dupAlsoBlankCount++
+            } else {
+                dupMsg := Plural(dupCount, "duplicate") ", " alsoBlank " also blank"
+                dupHasValueCount++
+            }
+            results.Push(label " is missing " names[c] " - " dupMsg "  [line " rec.line "]")
+        }
+        if hadBlank
+            rowsWithBlanks++
+    }
+    ToolTip()
+
+    dupAreas := 0
+    for area, group in areaIndex
+        if (group.Length > 1)
+            dupAreas++
+
+    summary := "File: " path "`n"
+        . "Rows checked: " rows.Length "    Rows with blanks: " rowsWithBlanks
+        . "    Blank fields: " results.Length "    Areas with duplicates: " dupAreas "`n"
+        . "Blanks with no duplicate: " noDupCount
+        . "    Duplicate has a value: " dupHasValueCount
+        . "    Duplicate(s) all blank: " dupAlsoBlankCount
+
+    ShowResults(path, summary, results)
+}
+
+; Reads the CSV into an array of {line, fields}. Handles quoted fields,
+; including delimiters, escaped quotes ("") and line breaks inside quotes.
+ReadCsvRecords(path, delim) {
+    records := []
+    pending := ""
+    pendingQuotes := 0
+    startLine := 0
+
+    Loop Read path {
+        line := A_LoopReadLine
+        StrReplace(line, '"', '"', , &q)
+
+        if (pending != "" || pendingQuotes) {
+            pending .= "`n" line
+            pendingQuotes += q
+        } else {
+            pending := line
+            pendingQuotes := q
+            startLine := A_Index
+        }
+
+        if Mod(pendingQuotes, 2)     ; unbalanced quotes: record continues on next line
+            continue
+
+        if (Trim(pending, " `t" delim) != "")
+            records.Push({line: startLine, fields: ParseCsvLine(pending, delim)})
+        pending := "", pendingQuotes := 0
+
+        if (Mod(A_Index, 5000) = 0)
+            ToolTip("Reading line " A_Index "...")
+    }
+    if (pending != "")
+        records.Push({line: startLine, fields: ParseCsvLine(pending, delim)})
+    ToolTip()
+    return records
+}
+
+ParseCsvLine(line, delim) {
+    if !InStr(line, '"')
+        return StrSplit(line, delim)
+
+    fields := []
+    field := ""
+    inQuotes := false
+    len := StrLen(line)
+    i := 1
+    while (i <= len) {
+        ch := SubStr(line, i, 1)
+        if inQuotes {
+            if (ch == '"') {
+                if (SubStr(line, i + 1, 1) == '"') {
+                    field .= '"'
+                    i++
+                } else {
+                    inQuotes := false
+                }
+            } else {
+                field .= ch
+            }
+        } else if (ch == '"') {
+            inQuotes := true
+        } else if (ch == delim) {
+            fields.Push(field)
+            field := ""
+        } else {
+            field .= ch
+        }
+        i++
+    }
+    fields.Push(field)
+    return fields
+}
+
+GetField(fields, col) => col <= fields.Length ? fields[col] : ""
+
+IsBlank(value, blankLookup) {
+    v := Trim(value, " `t`r`n")
+    return v = "" || blankLookup.Has(v)
+}
+
+Plural(n, word) => n " " word (n = 1 ? "" : "s")
+
+; ---------------------------- RESULTS WINDOW ---------------------------------
+
+ShowResults(path, summary, results) {
+    allText := results.Length ? JoinLines(results) : "No blank fields found."
+
+    g := Gui("+Resize +MinSize700x400", "CSV Validation Results")
+    g.MarginX := 10, g.MarginY := 10
+    g.SetFont("s10", "Segoe UI")
+    summaryCtl := g.Add("Text", "w1000 r3", summary)
+
+    g.Add("Text", "xm y+10 Section", "Filter:")
+    filterCtl := g.Add("Edit", "ys-3 x+5 w400")
+    countCtl := g.Add("Text", "ys x+10 w300", results.Length " lines")
+
+    g.SetFont("s10", "Consolas")
+    out := g.Add("Edit", "xm y+10 w1000 h550 ReadOnly Multi HScroll VScroll -Wrap", "")
+    SendMessage(0xC5, 0, 0, out)      ; EM_LIMITTEXT: remove the default size limit
+    out.Value := allText
+
+    g.SetFont("s10", "Segoe UI")
+    copyBtn := g.Add("Button", "xm w110", "Copy shown")
+    saveBtn := g.Add("Button", "x+10 w110", "Save shown...")
+    closeBtn := g.Add("Button", "x+10 w110", "Close")
+
+    filterCtl.OnEvent("Change", ApplyFilter)
+    copyBtn.OnEvent("Click", (*) => (A_Clipboard := out.Value, ToolTip("Copied"), SetTimer(() => ToolTip(), -1000)))
+    saveBtn.OnEvent("Click", SaveResults)
+    closeBtn.OnEvent("Click", (*) => ExitApp())
+    g.OnEvent("Close", (*) => ExitApp())
+    g.OnEvent("Escape", (*) => ExitApp())
+    g.OnEvent("Size", OnSize)
+    g.Show()
+
+    ApplyFilter(*) {
+        term := Trim(filterCtl.Value)
+        if (term = "") {
+            out.Value := allText
+            countCtl.Value := results.Length " lines"
+            return
+        }
+        shown := []
+        for line in results
+            if InStr(line, term)
+                shown.Push(line)
+        out.Value := shown.Length ? JoinLines(shown) : "(no lines match)"
+        countCtl.Value := shown.Length " of " results.Length " lines"
+    }
+
+    SaveResults(*) {
+        SplitPath(path, , &dir, , &nameNoExt)
+        dest := FileSelect("S16", dir "\" nameNoExt "_validation.txt", "Save results", "Text (*.txt)")
+        if (dest = "")
+            return
+        f := FileOpen(dest, "w", "UTF-8")
+        body := StrReplace(StrReplace(out.Value, "`r`n", "`n"), "`n", "`r`n")
+        f.Write(StrReplace(summary, "`n", "`r`n") "`r`n`r`n" body)
+        f.Close()
+        ToolTip("Saved to " dest)
+        SetTimer(() => ToolTip(), -2000)
+    }
+
+    OnSize(gObj, minMax, w, h) {
+        if (minMax = -1)
+            return
+        summaryCtl.Move(, , w - 20)
+        out.GetPos(, &oy)
+        out.Move(, , w - 20, h - oy - 50)
+        for btn in [copyBtn, saveBtn, closeBtn]
+            btn.Move(, h - 40)
+    }
+}
+
+JoinLines(arr) {
+    text := ""
+    VarSetStrCapacity(&text, arr.Length * 80)
+    for line in arr
+        text .= line "`r`n"
+    return RTrim(text, "`r`n")
+}

@@ -39,6 +39,7 @@ Missing:
 | `HasHeaderRow` | `true` | Skip the first line |
 | `Delimiter` | `","` | Use `` "`t" `` for tab-separated files |
 | `AreaCaseSense` | `false` | Whether area matching is case-sensitive |
+| `MaxRow` | `0` | Last spreadsheet row to check (header = row 1); `0` = all rows. Duplicates are still found anywhere in the file |
 
 Quoted fields (commas, `""` quotes and line breaks inside quotes) are handled.
 `(ROW N)` is the line in the file, so you can find the row. `sample.csv` is a small test file.

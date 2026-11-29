@@ -5,10 +5,18 @@ to name the row. For each blank it looks for other rows with the same area and r
 whether a duplicate exists and whether the duplicate is also blank.
 
 ```
-Bluffington is missing Region - 1 duplicate, also blank  [row 2]
-Bluffington is missing Zip - 1 duplicate, it has a value  [row 3]
-Springfield is missing Region - 1 duplicate, it has a value  [row 5]
-Shelbyville is missing Region - no duplicate  [row 6]
+[Bluffington (ROW 2)]
+Missing:
+  Region - 1 duplicate, also blank
+
+[Bluffington (ROW 3)]
+Missing:
+  Region - 1 duplicate, also blank
+  Zip - 1 duplicate, it has a value
+
+[NO AREA (ROW 7)]
+Missing:
+  Area - cannot check duplicates
 ```
 
 ## Use
@@ -17,7 +25,7 @@ Shelbyville is missing Region - no duplicate  [row 6]
    Any name left out falls back to the CSV's own header row, then `Column N`.
 2. Edit `BlankValues` to add your own placeholder values that count as blank
    (starts with `N/A`, `NA`, `NULL`; empty and spaces-only cells always count).
-3. Run the script and pick the CSV. Results show in a resizable window with a filter box,
+3. Run the script and pick the CSV. Results show in a resizable window with a filter box (shows only the row blocks containing the text),
    **Copy shown** and **Save shown...** buttons.
 
 ## Settings (top of the script)
@@ -33,4 +41,4 @@ Shelbyville is missing Region - no duplicate  [row 6]
 | `AreaCaseSense` | `false` | Whether area matching is case-sensitive |
 
 Quoted fields (commas, `""` quotes and line breaks inside quotes) are handled.
-`[row N]` is the line in the file, so you can find the row. `sample.csv` is a small test file.
+`(ROW N)` is the line in the file, so you can find the row. `sample.csv` is a small test file.

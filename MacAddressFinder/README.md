@@ -14,10 +14,13 @@ row number of each row that contains one. Text in front of or behind the address
 1. Run `MacAddressFinder.ahk` and pick the file (`.xlsx`, `.xlsm`, `.xlsb`, `.xls` or `.csv`).
    Microsoft Excel must be installed. The file is opened read-only and is never changed.
 2. Pick the **Sheet** and **Column**. The list updates straight away.
-3. **Copy row numbers** copies them one per line. **Save CSV...** saves the full list.
+3. The search stops at the last filled row of column A. Change or clear **Last row to search**
+   to look further. The window says how many matches were found below that row.
+4. Tick **Skip hidden rows** to leave out rows that are hidden or filtered out in Excel.
+   Otherwise they are listed with `Yes` in the **Hidden** column.
+5. **Copy row numbers** copies them one per line. **Save CSV...** saves the full list.
 
 `Row` is the real Excel row number, so a header in row 1 means the data starts at row 2.
-Hidden and filtered-out rows are searched too.
 
 ## Formats found (upper or lower case)
 
@@ -33,6 +36,8 @@ Incomplete addresses, longer hex strings, IPv6 addresses and GUIDs are skipped.
 | `SearchColumn` | `""` | Column to search first: header name or column letter. `""` = all columns |
 | `SheetName` | `""` | Sheet to open first. `""` = the sheet that was active when saved |
 | `HeaderRow` | `1` | Row holding the column names |
+| `LastRowColumn` | `"A"` | Stop at the last filled row of this column (letter). `""` = search everything |
+| `SkipHiddenRows` | `false` | Start with **Skip hidden rows** ticked |
 | `AllowDigitsOnly` | `true` | Count 12 digits with no letters or separators as a MAC. Set to `false` if serial or phone numbers show up |
 
 ## Limits

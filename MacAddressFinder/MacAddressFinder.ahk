@@ -17,6 +17,9 @@ SearchColumn := ""
 
 SheetName       := ""     ; Sheet to open first. "" = the sheet that was active when saved
 HeaderRow       := 1      ; Row holding the column names (only used to label columns)
+LastRowColumn   := "A"    ; The search stops at the last filled row of this column (letter).
+                          ; "" = search everything. You can also type a last row in the window.
+SkipHiddenRows  := false  ; true = start with "Skip hidden rows" ticked
 AllowDigitsOnly := true   ; true = 12 digits with no letters (123456789012) count as a MAC.
                           ; Set to false if serial or phone numbers show up in the results.
 
@@ -137,6 +140,30 @@ CellText(data, r, c) {
     return String(v)
 }
 
+; Excel row of the last cell with a value in the given column, or 0 if none.
+LastFilledRow(data, letter) {
+    Loop data.colCount {
+        c := A_Index
+        if (ColumnLetter(data.firstCol + c - 1) != letter)
+            continue
+        r := data.rowCount
+        while (r > 0) {
+            if (Trim(CellText(data, r, c), " `t`r`n") != "")
+                return data.firstRow + r - 1
+            r--
+        }
+    }
+    return 0
+}
+
+; Marks each result whose row is hidden or filtered out in Excel.
+MarkHidden(sheet, found) {
+    for res in found {
+        res.hidden := false
+        try res.hidden := sheet.Rows.Item(res.row).Hidden ? true : false
+    }
+}
+
 ColumnLetter(n) {
     s := ""
     while (n > 0) {
@@ -163,7 +190,7 @@ FindSearchColumn(names, letters) {
 ; ---------------------------- WINDOW -----------------------------------------
 
 ShowWindow(path) {
-    book := "", data := "", results := [], colChoice := ""
+    book := "", data := "", sheet := "", allFound := [], results := []
 
     g := Gui("+Resize +MinSize700x400", "MAC Address Finder")
     g.MarginX := 10, g.MarginY := 10
@@ -175,13 +202,18 @@ ShowWindow(path) {
     sheetCtl := g.Add("DropDownList", "x+5 yp-3 w220")
     g.Add("Text", "x+15 yp+3", "Column:")
     colCtl := g.Add("DropDownList", "x+5 yp-3 w300")
-    countCtl := g.Add("Text", "x+15 yp+3 w220", "")
 
-    list := g.Add("ListView", "xm y+15 w900 h450 Grid", ["Row", "Column", "MAC address", "Cell text"])
+    g.Add("Text", "xm y+15", "Last row to search:")
+    lastCtl := g.Add("Edit", "x+5 yp-3 w80 Number")
+    hiddenCtl := g.Add("Checkbox", "x+15 yp+3 " (SkipHiddenRows ? "Checked" : ""), "Skip hidden rows")
+    countCtl := g.Add("Text", "x+15 yp w480", "")
+
+    list := g.Add("ListView", "xm y+15 w900 h450 Grid", ["Row", "Column", "MAC address", "Cell text", "Hidden"])
     list.ModifyCol(1, "70 Integer")
     list.ModifyCol(2, 80)
     list.ModifyCol(3, 260)
-    list.ModifyCol(4, 460)
+    list.ModifyCol(4, 390)
+    list.ModifyCol(5, 60)
 
     copyBtn := g.Add("Button", "xm w150", "Copy row numbers")
     saveBtn := g.Add("Button", "x+10 w110", "Save CSV...")
@@ -190,6 +222,8 @@ ShowWindow(path) {
     openBtn.OnEvent("Click", (*) => ((p := PickFile()) != "" ? LoadFile(p) : 0))
     sheetCtl.OnEvent("Change", (*) => LoadSheet())
     colCtl.OnEvent("Change", (*) => Search())
+    lastCtl.OnEvent("Change", (*) => ShowFound())
+    hiddenCtl.OnEvent("Click", (*) => ShowFound())
     copyBtn.OnEvent("Click", CopyRows)
     saveBtn.OnEvent("Click", SaveCsv)
     closeBtn.OnEvent("Click", (*) => ExitApp())
@@ -219,8 +253,8 @@ ShowWindow(path) {
         fileCtl.Value := path
 
         sheets := []
-        for sheet in book.wb.Worksheets
-            sheets.Push(sheet.Name)
+        for ws in book.wb.Worksheets
+            sheets.Push(ws.Name)
         sheetCtl.Delete()
         sheetCtl.Add(sheets)
         pick := 1
@@ -237,10 +271,11 @@ ShowWindow(path) {
             return
         ToolTip("Reading sheet...")
         try {
-            data := ReadSheet(book.wb.Worksheets.Item(sheetCtl.Text))
+            sheet := book.wb.Worksheets.Item(sheetCtl.Text)
+            data := ReadSheet(sheet)
         } catch as err {
             ToolTip()
-            data := "", results := []
+            data := "", allFound := [], results := []
             colCtl.Delete(), list.Delete()
             countCtl.Value := ""
             MsgBox("Could not read the sheet:`n" err.Message, "MAC Address Finder", "Icon!")
@@ -261,6 +296,8 @@ ShowWindow(path) {
         colCtl.Add(items)
         pick := FindSearchColumn(names, letters)
         colCtl.Choose(pick ? pick : 1)
+        lastRow := LastRowColumn = "" ? 0 : LastFilledRow(data, LastRowColumn)
+        lastCtl.Value := lastRow ? lastRow : ""
         Search()
         if !pick
             MsgBox('No column named "' SearchColumn '" on this sheet, so all columns were searched.'
@@ -271,13 +308,33 @@ ShowWindow(path) {
         if !data
             return
         n := colCtl.Value - 1            ; 0 = all columns
-        results := n ? FindMacRows(data, n, n) : FindMacRows(data, 1, data.colCount)
+        found := n ? FindMacRows(data, n, n) : FindMacRows(data, 1, data.colCount)
+        MarkHidden(sheet, found)
+        allFound := found
+        ShowFound()
+    }
+
+    ; Lists the matches allowed by "Last row" and "Skip hidden rows", and says
+    ; how many were left out so nothing goes missing unnoticed.
+    ShowFound() {
+        lastRow := lastCtl.Value = "" ? 0 : Integer(lastCtl.Value)     ; 0 = no limit
+        results := [], below := 0, hidden := 0
+        for res in allFound {
+            if (lastRow && res.row > lastRow)
+                below++
+            else if (hiddenCtl.Value && res.hidden)
+                hidden++
+            else
+                results.Push(res)
+        }
         list.Opt("-Redraw")
         list.Delete()
         for res in results
-            list.Add(, res.row, res.cols, res.macs, res.text)
+            list.Add(, res.row, res.cols, res.macs, res.text, res.hidden ? "Yes" : "")
         list.Opt("+Redraw")
         countCtl.Value := results.Length (results.Length = 1 ? " row found" : " rows found")
+            . (below ? "   (" below " more below row " lastRow ")" : "")
+            . (hidden ? "   (" hidden " hidden, skipped)" : "")
     }
 
     CopyRows(*) {
@@ -299,9 +356,9 @@ ShowWindow(path) {
             return
         if !RegExMatch(dest, "i)\.csv$")
             dest .= ".csv"
-        body := "Row,Column,MAC address,Cell text`r`n"
+        body := "Row,Column,MAC address,Cell text,Hidden`r`n"
         for res in results
-            body .= res.row "," CsvField(res.cols) "," CsvField(res.macs) "," CsvField(res.text) "`r`n"
+            body .= res.row "," CsvField(res.cols) "," CsvField(res.macs) "," CsvField(res.text) "," (res.hidden ? "Yes" : "") "`r`n"
         try {
             f := FileOpen(dest, "w", "UTF-8")
             f.Write(body)

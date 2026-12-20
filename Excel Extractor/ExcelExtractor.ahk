@@ -38,12 +38,30 @@ CommaJoin  := ", "       ; Joins the values of "All matches, comma-separated"
 SaveAsText := true
 SetupFile  := A_ScriptDir "\ExcelExtractor.ini"   ; the output columns are remembered here
 
+; A time: 9:30, 15:26 or 4-digit 1526, with or without a / p / am / pm after it
+; (9:30a, 9:30pm, 9:30 pm, 9:30 p.m.). A single a or p must touch the time, so
+; the "a" in "9:30 a tech came" is not taken.
+TimeRx := "(?<![\d:])(?:(?:[01]?\d|2[0-3]):[0-5]\d|(?:[01]\d|2[0-3])[0-5]\d)(?!\d)"
+    . "(?:\s?[ap]\.?m\.?(?!\w)|[ap](?!\w))?"
+; Two times with a dash between them: 15:26 - 16:30, 15:26-16:30, 0930-1045,
+; 9:30a-4:15p. The first time is the start, the second the stop.
+RangeDash := "\s*[-\x{2013}\x{2014}]\s*"          ; - or an en / em dash
+RangeEnd  := "(?![-/.]?\d)"                          ; not part of a date or longer number
+RangeStartRx := TimeRx "(?=" RangeDash TimeRx RangeEnd ")"
+RangeStopRx  := TimeRx RangeDash "\K" TimeRx RangeEnd
+
 ; Ready-made value patterns for the "Preset" list. Add your own.
 ValuePresets := [
-    {name: "Time: 9:30, 15:26"
-   , pattern: "(?:[01]?\d|2[0-3]):[0-5]\d(?!\d)"},
+    {name: "Time, any format: 9:30, 15:26, 1526, 9:30a, 9:30 pm"
+   , pattern: TimeRx},
+    {name: "Time range, first time (start): 15:26 - 16:30 -> 15:26"
+   , pattern: RangeStartRx},
+    {name: "Time range, second time (stop): 15:26 - 16:30 -> 16:30"
+   , pattern: RangeStopRx},
     {name: "Time: 9:30, 15:26 or 4-digit 1526"
    , pattern: "(?:(?:[01]?\d|2[0-3]):[0-5]\d|(?:[01]\d|2[0-3])[0-5]\d)(?!\d)"},
+    {name: "Time: 9:30, 15:26, 4-digit 1526 or 3-digit 930"
+   , pattern: "(?<![\d:])(?:(?:[01]?\d|2[0-3]):[0-5]\d|(?:[01]\d|2[0-3])[0-5]\d|[1-9][0-5]\d)(?!\d)"},
     {name: "Time with AM/PM: 9:30 am, 12:05PM"
    , pattern: "(?:0?[1-9]|1[0-2]):[0-5]\d\s*[ap]\.?m\.?"},
     {name: "Date: 12/20/2026, 12-20-26"
@@ -68,12 +86,18 @@ ValuePresets := [
    , pattern: "(?<![0-9A-Fa-f])(?<![0-9A-Fa-f][:.-])(?:(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}|(?:[0-9A-Fa-f]{4}\.){2}[0-9A-Fa-f]{4}|[0-9A-Fa-f]{12})(?![:.-]?[0-9A-Fa-f])"}
 ]
 
-; Output columns used the first time (or when ExcelExtractor.ini is missing).
+; Output columns used the first time (or when ExcelExtractor.ini is missing,
+; or after "Use defaults").
 ; take: 1 = first match, 2 = all matches comma-separated, 3 = all matches one per line
+; Rules with the same name fill one column: the first that finds a value wins.
+; So "Start" is the first time of a range such as 15:26-16:30, or else the
+; time after "start".
 DefaultColumns := [
     {name: "Tech", keywords: "tech", value: "\d+", take: 1},
-    {name: "Start", keywords: "start time, start", value: "(?:[01]?\d|2[0-3]):[0-5]\d(?!\d)", take: 1},
-    {name: "Stop", keywords: "stop time, stop", value: "(?:[01]?\d|2[0-3]):[0-5]\d(?!\d)", take: 1},
+    {name: "Start", keywords: "", value: RangeStartRx, take: 1},
+    {name: "Start", keywords: "start time, start", value: TimeRx, take: 1},
+    {name: "Stop", keywords: "", value: RangeStopRx, take: 1},
+    {name: "Stop", keywords: "stop time, stop, end time, end", value: TimeRx, take: 1},
     {name: "Closing codes", keywords: "closing codes, closing code", value: "z[a-z]{2}\b", take: 2}
 ]
 
@@ -177,6 +201,13 @@ JoinValues(vals, take) {
 }
 
 ; ---------------------------- SETUP FILE -------------------------------------
+
+DefaultCopy() {
+    out := []
+    for c in DefaultColumns
+        out.Push(c.Clone())
+    return out
+}
 
 LoadColumns(file) {
     out := []
@@ -360,10 +391,10 @@ ShowWindow(path) {
     found := ""                          ; one {row, i, text, values, hitAny} per data row
     tryLater := (*) => TryIt()
 
-    cols := LoadColumns(SetupFile)       ; the output columns
+    cols := LoadColumns(SetupFile)       ; the rules of the output columns
     if !cols.Length
-        for dc in DefaultColumns
-            cols.Push(dc.Clone())
+        cols := DefaultCopy()
+    outNames := [], outWrap := []        ; the output columns (rules with one name share one)
 
     g := Gui("+Resize +MinSize900x600", title)
     g.MarginX := 10, g.MarginY := 10
@@ -385,6 +416,7 @@ ShowWindow(path) {
     g.Add("Text", "x+10 yp+3", "(read as one text)")
 
     g.Add("Text", "xm y+15", "Output columns:")
+    g.Add("Text", "x+10", "Rules with the same column name fill one column: the first rule that finds a value wins.")
     colList := g.Add("ListView", "xm y+5 w820 r5 Grid -Multi NoSortHdr"
         , ["Column", "Comes after (keywords)", "Value (regex)", "Take"])
     colList.ModifyCol(1, 140)
@@ -396,6 +428,7 @@ ShowWindow(path) {
     removeBtn := g.Add("Button", "xp y+4 w130", "Remove")
     loadBtn := g.Add("Button", "xp y+12 w130", "Load setup...")
     saveSetupBtn := g.Add("Button", "xp y+4 w130", "Save setup...")
+    defaultsBtn := g.Add("Button", "xp y+4 w130", "Use defaults")
 
     g.Add("Text", "xm y+10 w95", "Column name:")
     nameCtl := g.Add("Edit", "x+5 yp-3 w200")
@@ -454,7 +487,13 @@ ShowWindow(path) {
     removeBtn.OnEvent("Click", RemoveColumn)
     loadBtn.OnEvent("Click", LoadSetup)
     saveSetupBtn.OnEvent("Click", SaveSetup)
+    defaultsBtn.OnEvent("Click", UseDefaults)
     list.OnEvent("Click", UseRowText)
+    list.OnEvent("ContextMenu", ShowRowMenu)
+    menuRows := []                       ; the preview rows the right-click menu works on
+    rowMenu := Menu()
+    rowMenu.Add("Copy text", CopyRowText)
+    rowMenu.Add("Copy row (all columns)", CopyWholeRows)
     saveBtn.OnEvent("Click", SaveOutput)
     closeBtn.OnEvent("Click", (*) => ExitApp())
     g.OnEvent("Close", (*) => ExitApp())
@@ -691,6 +730,47 @@ ShowWindow(path) {
         TryIt()
     }
 
+    ; Right-click on the preview: works on the selected rows when the clicked
+    ; row is one of them, otherwise on the clicked row only.
+    ShowRowMenu(lv, item, isRightClick, x, y) {
+        if (!item || !found)
+            return
+        menuRows := []
+        r := 0
+        while (r := lv.GetNext(r))
+            menuRows.Push(r)
+        isSelected := false
+        for r in menuRows
+            if (r = item)
+                isSelected := true
+        if !isSelected
+            menuRows := [item]
+        rowMenu.Show(x, y)
+    }
+
+    ; The full text of the rows (both source cells), one row per line.
+    CopyRowText(*) {
+        s := ""
+        for r in menuRows
+            s .= (A_Index = 1 ? "" : "`r`n") OneLine(found[r].text)
+        A_Clipboard := s
+        Notify("Copied the text of " menuRows.Length " row" (menuRows.Length = 1 ? "" : "s"))
+    }
+
+    ; Every preview column, tab-separated, so it pastes into Excel as columns.
+    CopyWholeRows(*) {
+        s := ""
+        n := list.GetCount("Col")
+        for r in menuRows {
+            line := ""
+            Loop n
+                line .= (A_Index = 1 ? "" : "`t") list.GetText(r, A_Index)
+            s .= (A_Index = 1 ? "" : "`r`n") line
+        }
+        A_Clipboard := s
+        Notify("Copied " menuRows.Length " row" (menuRows.Length = 1 ? "" : "s"))
+    }
+
     LoadSetup(*) {
         file := FileSelect(1, A_ScriptDir, "Load output columns", "Setup files (*.ini)")
         if (file = "")
@@ -701,6 +781,13 @@ ShowWindow(path) {
             return
         }
         cols := loaded
+        Changed(0)
+    }
+
+    UseDefaults(*) {
+        if MsgBox("Replace the output columns with the default ones?", title, "YesNo Icon?") != "Yes"
+            return
+        cols := DefaultCopy()
         Changed(0)
     }
 
@@ -742,8 +829,21 @@ ShowWindow(path) {
                 return
             }
         }
-        for c in cols
-            list.InsertCol(A_Index + 2, c.take = 1 ? "90" : "160", c.name)
+        outNames := [], outWrap := [], groupOf := []
+        index := Map()
+        index.CaseSense := false
+        for c in cols {
+            if !index.Has(c.name) {
+                outNames.Push(c.name), outWrap.Push(false)
+                index[c.name] := outNames.Length
+            }
+            gi := index[c.name]
+            groupOf.Push(gi)
+            if (c.take = 3)
+                outWrap[gi] := true
+        }
+        for k, name in outNames
+            list.InsertCol(k + 2, "110", name)
         try {
             t1 := Texts(col1Ctl.Value), t2 := Texts(col2Ctl.Value)
         } catch as err {
@@ -754,17 +854,22 @@ ShowWindow(path) {
         same := (col1Ctl.Value = col2Ctl.Value)
 
         found := [], counts := [], withAny := 0
-        Loop cols.Length
+        Loop outNames.Length
             counts.Push(0)
         r := startR
         while (r <= data.rowCount) {
             text := same ? t1[r] : Trim(t1[r] " " t2[r])
             vals := [], hitAny := false
+            Loop outNames.Length
+                vals.Push("")
             for k, rule in rules {
+                gi := groupOf[k]
+                if (vals[gi] != "")              ; an earlier rule already found it
+                    continue
                 v := JoinValues(rule(text), cols[k].take)
-                vals.Push(v)
                 if (v != "") {
-                    counts[k]++
+                    vals[gi] := v
+                    counts[gi]++
                     hitAny := true
                 }
             }
@@ -785,8 +890,8 @@ ShowWindow(path) {
         }
         list.Opt("+Redraw")
         s := withAny " of " found.Length " rows have a value."
-        for k, c in cols
-            s .= "   " c.name ": " counts[k]
+        for k, name in outNames
+            s .= "   " name ": " counts[k]
         if (found.Length > MaxPreviewRows)
             s .= "   (preview shows the first " MaxPreviewRows ")"
         statusCtl.Value := s
@@ -815,8 +920,8 @@ ShowWindow(path) {
             heads.Push(headerNames[idCol])
         textFrom := addRow ? 2 : 1           ; first column saved as text
         firstValue := heads.Length + 1
-        for c in cols
-            heads.Push(c.name)
+        for name in outNames
+            heads.Push(name)
 
         keep := []
         for f in found
@@ -861,8 +966,8 @@ ShowWindow(path) {
             rng.Value2 := arr
             ws.Range("1:1").Font.Bold := true
             rng.Columns.AutoFit()
-            for k, c in cols                 ; one value per line: wrap so every line shows
-                if (c.take = 3)
+            for k, wrap in outWrap           ; one value per line: wrap so every line shows
+                if wrap
                     ws.Columns.Item(firstValue + k - 1).WrapText := true
             rng.Rows.AutoFit()
             newWb.SaveAs(dest, 51)           ; xlOpenXMLWorkbook (.xlsx)

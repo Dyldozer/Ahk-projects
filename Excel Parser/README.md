@@ -38,11 +38,21 @@ them one per line.
 | Times with a colon only | `9:30`, `12:45` |
 | 4-digit times only | `0930`, `1745` |
 | Times with AM/PM | `9:30 am`, `12:05PM` |
+| MAC address: colon-separated | `00:1A:2B:3C:4D:5E` |
+| MAC address: hyphen-separated | `00-1A-2B-3C-4D-5E` |
+| MAC address: Cisco dot-separated | `001A.2B3C.4D5E` |
+| MAC address: unseparated | `001A2B3C4D5E` |
+| MAC address: all formats above | any of the four |
 | Any number | any run of digits |
 | Blank cell | empty cells (spaces only count as empty) |
 
 The timestamp presets skip digits that are part of a longer number (`12345`), but a 4-digit
-number that is a valid time, such as the year in `2024-01-05`, does match. Add your own
+number that is a valid time, such as the year in `2024-01-05`, does match.
+
+The MAC presets find an address anywhere in a cell, such as `MAC: 00:1A:2B:3C:4D:5E`.
+They skip longer hex strings, IPv6 addresses, and addresses with too many or too few
+groups. To accept only cells that hold nothing but the address, put `^` at the start of the
+pattern and `$` at the end. Add your own
 presets to the `Presets` list at the top of the script.
 
 Cells are searched as Excel displays them: a cell formatted as a time is searched as

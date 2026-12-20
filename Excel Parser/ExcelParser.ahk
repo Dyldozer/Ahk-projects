@@ -34,6 +34,16 @@ Presets := [
    , pattern: "(?<![\d:])(?:[01]\d|2[0-3])[0-5]\d(?!\d)"},
     {name: "Times with AM/PM: 9:30 am, 12:05PM"
    , pattern: "(?<![\d:])(?:0?[1-9]|1[0-2]):[0-5]\d\s*[ap]\.?m\.?"},
+    {name: "MAC address: colon-separated 00:1A:2B:3C:4D:5E"
+   , pattern: "(?<![0-9A-Fa-f])(?<![0-9A-Fa-f][:.-])(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}(?![:.-]?[0-9A-Fa-f])"},
+    {name: "MAC address: hyphen-separated 00-1A-2B-3C-4D-5E"
+   , pattern: "(?<![0-9A-Fa-f])(?<![0-9A-Fa-f][:.-])(?:[0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}(?![:.-]?[0-9A-Fa-f])"},
+    {name: "MAC address: Cisco dot-separated 001A.2B3C.4D5E"
+   , pattern: "(?<![0-9A-Fa-f])(?<![0-9A-Fa-f][:.-])(?:[0-9A-Fa-f]{4}\.){2}[0-9A-Fa-f]{4}(?![:.-]?[0-9A-Fa-f])"},
+    {name: "MAC address: unseparated 001A2B3C4D5E"
+   , pattern: "(?<![0-9A-Fa-f])(?<![0-9A-Fa-f][:.-])[0-9A-Fa-f]{12}(?![:.-]?[0-9A-Fa-f])"},
+    {name: "MAC address: all formats above"
+   , pattern: "(?<![0-9A-Fa-f])(?<![0-9A-Fa-f][:.-])(?:(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}|(?:[0-9A-Fa-f]{4}\.){2}[0-9A-Fa-f]{4}|[0-9A-Fa-f]{12})(?![:.-]?[0-9A-Fa-f])"},
     {name: "Any number", pattern: "\d+"},
     {name: "Blank cell", pattern: "^\s*$"}
 ]

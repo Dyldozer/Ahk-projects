@@ -56,18 +56,31 @@ PickFile() => FileSelect(1, , "Select the Excel file to parse"
 
 ; Builds the test run on each cell: test(text, &hit) returns true when text
 ; matches and puts the matched text in hit. Returns "" when there is nothing to
-; search for yet. Throws with a readable message when the pattern is invalid.
-;   mode: 1 = regular expression, 2 = keywords
-MakeMatcher(mode, pattern, keywordText, allKeywords, wholeWords, caseSensitive) {
+; search for yet. Throws with a readable message when a pattern is invalid.
+;   mode: 1 = regular expressions, one per line of patternText; a cell
+;             matches when any of them matches
+;         2 = keywords
+MakeMatcher(mode, patternText, keywordText, allKeywords, wholeWords, caseSensitive) {
     opts := caseSensitive ? "" : "i"
     pat := "", pats := []
 
     if (mode = 1) {
-        if (pattern = "")
+        for line in StrSplit(patternText, "`n", "`r") {
+            if (Trim(line) = "")
+                continue
+            p := AddOptions(line, opts)
+            try RegExMatch("", p)        ; throws on a bad pattern
+            catch as err
+                throw Error("line " A_Index ": " err.Message, , err.Extra)
+            pats.Push(p)
+        }
+        if !pats.Length
             return ""
-        pat := AddOptions(pattern, opts)
-        RegExMatch("", pat)              ; throws on a bad pattern
-        return TestOne
+        if (pats.Length = 1) {
+            pat := pats[1]
+            return TestOne
+        }
+        return TestFirst
     }
 
     words := []
@@ -96,6 +109,15 @@ MakeMatcher(mode, pattern, keywordText, allKeywords, wholeWords, caseSensitive) 
             return false
         hit := m[0]
         return true
+    }
+
+    TestFirst(text, &hit) {              ; any pattern; the first one that matches wins
+        for q in pats
+            if RegExMatch(text, q, &m) {
+                hit := m[0]
+                return true
+            }
+        return false
     }
 
     TestAll(text, &hit) {
@@ -399,17 +421,19 @@ ShowWindow(path) {
     scopeCtl := g.Add("DropDownList", "x+5 yp-3 w150 Choose3"
         , ["Column 1", "Column 2", "Either column", "Both columns"])
 
-    modeRegex := g.Add("Radio", "xm y+15 Checked", "Regular expression")
+    modeRegex := g.Add("Radio", "xm y+15 Checked", "Regular expressions")
     modeWords := g.Add("Radio", "x+20", "Keywords")
     caseCtl := g.Add("CheckBox", "x+30", "Case-sensitive")
 
     g.Add("Text", "xm y+12 w70", "Preset:")
-    names := ["(pick a preset to fill in the pattern)"]
+    names := ["(pick a preset to add it to the patterns)"]
     for p in Presets
         names.Push(p.name)
     presetCtl := g.Add("DropDownList", "x+5 yp-3 w420 Choose1", names)
-    g.Add("Text", "xm y+10 w70", "Pattern:")
-    patternCtl := g.Add("Edit", "x+5 yp-3 w880")
+    g.Add("Text", "x+10 yp+3", "A row matches when any pattern matches.")
+    g.Add("Text", "xm y+10 w70", "Patterns:")
+    patternCtl := g.Add("Edit", "x+5 yp-3 w880 r3 Multi WantReturn")
+    g.Add("Text", "xp y+2", "One pattern per line.")
 
     g.Add("Text", "xm y+12 w70", "Keywords:")
     wordsCtl := g.Add("Edit", "x+5 yp-3 w500 r3 Multi WantReturn")
@@ -558,7 +582,13 @@ ShowWindow(path) {
     UsePreset(*) {
         if (presetCtl.Value < 2)
             return
-        patternCtl.Value := Presets[presetCtl.Value - 1].pattern
+        add := Presets[presetCtl.Value - 1].pattern
+        presetCtl.Choose(1)              ; so the same preset can be picked again later
+        current := RTrim(patternCtl.Value, " `t`r`n")
+        for line in StrSplit(current, "`n", "`r")
+            if (line = add)
+                return                   ; already in the list
+        patternCtl.Value := current = "" ? add : current "`r`n" add
         modeRegex.Value := 1
         UpdateMode()
         Search()

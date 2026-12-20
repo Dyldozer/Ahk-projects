@@ -11,8 +11,9 @@ the rows that don't.
 2. Pick the **Sheet**, **Column 1** and **Column 2**, and whether to **Search in** column 1,
    column 2, either column or both columns.
 3. Describe what to look for:
-   - **Regular expression**: type a pattern, or pick a **Preset** to fill one in (and then
-     edit it if you like).
+   - **Regular expressions**: type one pattern per line. A row matches when **any** of the
+     patterns matches. Picking a **Preset** adds its pattern as a new line, so you can
+     combine several presets and your own patterns (and edit them if you like).
    - **Keywords**: one per line or comma-separated. Choose **Match any keyword** or
      **Match all keywords**, and whether to match **whole words only**. Keywords are plain
      text, so `C++` or `(note)` need no escaping.

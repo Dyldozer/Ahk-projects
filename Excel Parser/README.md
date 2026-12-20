@@ -10,12 +10,13 @@ the rows that don't.
    Microsoft Excel must be installed. The file is opened read-only and is never changed.
 2. Pick the **Sheet**, **Column 1** and **Column 2**, and whether to **Search in** column 1,
    column 2, either column or both columns.
-3. Describe what to look for:
-   - **Regular expressions**: type one pattern per line. A row matches when **any** of the
-     patterns matches. Picking a **Preset** adds its pattern as a new line, so you can
+3. Describe what to look for. You can fill in the patterns, the keywords or both. A row
+   matches when **any** pattern matches **or** the keywords match. Leave a box empty to not
+   use it.
+   - **Patterns** (regular expressions): type one pattern per line. Picking a **Preset** adds its pattern as a new line, so you can
      combine several presets and your own patterns (and edit them if you like).
    - **Keywords**: one per line or comma-separated. Choose **Match any keyword** or
-     **Match all keywords**, and whether to match **whole words only**. Keywords are plain
+     **Match all keywords** (all of them in the same cell), and whether to match **whole words only**. Keywords are plain
      text, so `C++` or `(note)` need no escaping.
 4. The preview updates as you type and shows the counts. **Show** filters it to matching or
    non-matching rows.

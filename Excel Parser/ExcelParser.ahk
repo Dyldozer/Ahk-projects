@@ -277,7 +277,7 @@ ColumnTexts(book, sheet, data, c) {
 ; The copy keeps the formatting, column widths and every other column.
 ; Formulas are turned into their values first, so deleting rows cannot
 ; break them.
-ExportSheet(book, sheetName, deleteRows, dest) {
+ExportSheet(book, sheetName, rowsToDelete, dest) {
     xl := book.app
     newWb := ""
     try {
@@ -295,7 +295,7 @@ ExportSheet(book, sheetName, deleteRows, dest) {
             for area in ws.UsedRange.SpecialCells(-4123).Areas   ; xlCellTypeFormulas
                 area.Value2 := area.Value2
         }
-        DeleteRows(ws, deleteRows)
+        DeleteRows(ws, rowsToDelete)
         try {
             links := newWb.LinkSources(1)              ; xlExcelLinks
             if IsObject(links)

@@ -34,6 +34,16 @@ Presets := [
    , pattern: "(?<![\d:])(?:[01]\d|2[0-3])[0-5]\d(?!\d)"},
     {name: "Times with AM/PM: 9:30 am, 12:05PM"
    , pattern: "(?<![\d:])(?:0?[1-9]|1[0-2]):[0-5]\d\s*[ap]\.?m\.?"},
+    {name: "MAC address: colon-separated 00:1A:2B:3C:4D:5E"
+   , pattern: "(?<![0-9A-Fa-f])(?<![0-9A-Fa-f][:.-])(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}(?![:.-]?[0-9A-Fa-f])"},
+    {name: "MAC address: hyphen-separated 00-1A-2B-3C-4D-5E"
+   , pattern: "(?<![0-9A-Fa-f])(?<![0-9A-Fa-f][:.-])(?:[0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}(?![:.-]?[0-9A-Fa-f])"},
+    {name: "MAC address: Cisco dot-separated 001A.2B3C.4D5E"
+   , pattern: "(?<![0-9A-Fa-f])(?<![0-9A-Fa-f][:.-])(?:[0-9A-Fa-f]{4}\.){2}[0-9A-Fa-f]{4}(?![:.-]?[0-9A-Fa-f])"},
+    {name: "MAC address: unseparated 001A2B3C4D5E"
+   , pattern: "(?<![0-9A-Fa-f])(?<![0-9A-Fa-f][:.-])[0-9A-Fa-f]{12}(?![:.-]?[0-9A-Fa-f])"},
+    {name: "MAC address: all formats above"
+   , pattern: "(?<![0-9A-Fa-f])(?<![0-9A-Fa-f][:.-])(?:(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}|(?:[0-9A-Fa-f]{4}\.){2}[0-9A-Fa-f]{4}|[0-9A-Fa-f]{12})(?![:.-]?[0-9A-Fa-f])"},
     {name: "Any number", pattern: "\d+"},
     {name: "Blank cell", pattern: "^\s*$"}
 ]
@@ -57,72 +67,53 @@ PickFile() => FileSelect(1, , "Select the Excel file to parse"
 ; Builds the test run on each cell: test(text, &hit) returns true when text
 ; matches and puts the matched text in hit. Returns "" when there is nothing to
 ; search for yet. Throws with a readable message when a pattern is invalid.
-;   mode: 1 = regular expressions, one per line of patternText; a cell
-;             matches when any of them matches
-;         2 = keywords
-MakeMatcher(mode, patternText, keywordText, allKeywords, wholeWords, caseSensitive) {
+; A cell matches when any regular expression (one per line of patternText)
+; matches, or when the keywords match: any keyword, or with allKeywords every
+; one of them.
+MakeMatcher(patternText, keywordText, allKeywords, wholeWords, caseSensitive) {
     opts := caseSensitive ? "" : "i"
-    pat := "", pats := []
+    anyPats := []                        ; one of these is enough
+    allPats := []                        ; all of these together (Match all keywords)
 
-    if (mode = 1) {
-        for line in StrSplit(patternText, "`n", "`r") {
-            if (Trim(line) = "")
-                continue
-            p := AddOptions(line, opts)
-            try RegExMatch("", p)        ; throws on a bad pattern
-            catch as err
-                throw Error("line " A_Index ": " err.Message, , err.Extra)
-            pats.Push(p)
-        }
-        if !pats.Length
-            return ""
-        if (pats.Length = 1) {
-            pat := pats[1]
-            return TestOne
-        }
-        return TestFirst
+    for line in StrSplit(patternText, "`n", "`r") {
+        if (Trim(line) = "")
+            continue
+        p := AddOptions(line, opts)
+        try RegExMatch("", p)            ; throws on a bad pattern
+        catch as err
+            throw Error("pattern line " A_Index ": " err.Message, , err.Extra)
+        anyPats.Push(p)
     }
-
-    words := []
-    for w in StrSplit(keywordText, ["`n", ","], " `t`r")
-        if (w != "")
-            words.Push(w)
-    if !words.Length
-        return ""
 
     prefix := (opts = "" ? "" : opts ")") "(*UCP)"      ; (*UCP): \w knows accented letters
     alt := ""
-    for w in words {
+    for w in StrSplit(keywordText, ["`n", ","], " `t`r") {
+        if (w = "")
+            continue
         p := "\Q" StrReplace(w, "\E", "\E\\E\Q") "\E"  ; keywords are plain text, not regex
         if wholeWords
             p := "(?<!\w)" p "(?!\w)"
         alt .= (alt = "" ? "" : "|") p
-        pats.Push(prefix p)
+        if allKeywords
+            allPats.Push(prefix p)
     }
-    if allKeywords
-        return TestAll
-    pat := prefix "(?:" alt ")"
-    return TestOne
+    if (alt != "" && !allKeywords)
+        anyPats.Push(prefix "(?:" alt ")")                ; any keyword = one more pattern
 
-    TestOne(text, &hit) {
-        if !RegExMatch(text, pat, &m)
-            return false
-        hit := m[0]
-        return true
-    }
+    if !anyPats.Length && !allPats.Length
+        return ""
+    return Test
 
-    TestFirst(text, &hit) {              ; any pattern; the first one that matches wins
-        for q in pats
+    Test(text, &hit) {
+        for q in anyPats                 ; the first one that matches wins
             if RegExMatch(text, q, &m) {
                 hit := m[0]
                 return true
             }
-        return false
-    }
-
-    TestAll(text, &hit) {
+        if !allPats.Length
+            return false
         found := ""
-        for q in pats {
+        for q in allPats {
             if !RegExMatch(text, q, &m)
                 return false
             found .= (found = "" ? "" : ", ") m[0]
@@ -421,16 +412,14 @@ ShowWindow(path) {
     scopeCtl := g.Add("DropDownList", "x+5 yp-3 w150 Choose3"
         , ["Column 1", "Column 2", "Either column", "Both columns"])
 
-    modeRegex := g.Add("Radio", "xm y+15 Checked", "Regular expressions")
-    modeWords := g.Add("Radio", "x+20", "Keywords")
-    caseCtl := g.Add("CheckBox", "x+30", "Case-sensitive")
+    caseCtl := g.Add("CheckBox", "xm y+15", "Case-sensitive")
+    g.Add("Text", "x+20", "A row matches when any pattern or the keywords match. Leave a box empty to not use it.")
 
     g.Add("Text", "xm y+12 w70", "Preset:")
     names := ["(pick a preset to add it to the patterns)"]
     for p in Presets
         names.Push(p.name)
     presetCtl := g.Add("DropDownList", "x+5 yp-3 w420 Choose1", names)
-    g.Add("Text", "x+10 yp+3", "A row matches when any pattern matches.")
     g.Add("Text", "xm y+10 w70", "Patterns:")
     patternCtl := g.Add("Edit", "x+5 yp-3 w880 r3 Multi WantReturn")
     g.Add("Text", "xp y+2", "One pattern per line.")
@@ -464,8 +453,6 @@ ShowWindow(path) {
     headerCtl.OnEvent("Change", (*) => (data ? FillColumns(col1Ctl.Value, col2Ctl.Value) : 0))
     for ctl in [col1Ctl, col2Ctl, scopeCtl, allCtl, showCtl]
         ctl.OnEvent("Change", (*) => Search())
-    for ctl in [modeRegex, modeWords]
-        ctl.OnEvent("Click", (*) => (UpdateMode(), Search()))
     for ctl in [caseCtl, wholeCtl]
         ctl.OnEvent("Click", (*) => Search())
     for ctl in [patternCtl, wordsCtl]
@@ -479,7 +466,6 @@ ShowWindow(path) {
     g.OnEvent("Size", OnSize)
     OnExit((*) => (book ? CloseWorkbook(book) : 0, 0))   ; never leave a hidden Excel running
 
-    UpdateMode()
     g.Show()
     LoadFile(path)
 
@@ -571,14 +557,6 @@ ShowWindow(path) {
                 , title, "Icon!")
     }
 
-    UpdateMode() {
-        rx := modeRegex.Value
-        for ctl in [presetCtl, patternCtl]
-            ctl.Enabled := rx
-        for ctl in [wordsCtl, allCtl, wholeCtl]
-            ctl.Enabled := !rx
-    }
-
     UsePreset(*) {
         if (presetCtl.Value < 2)
             return
@@ -589,8 +567,6 @@ ShowWindow(path) {
             if (line = add)
                 return                   ; already in the list
         patternCtl.Value := current = "" ? add : current "`r`n" add
-        modeRegex.Value := 1
-        UpdateMode()
         Search()
     }
 
@@ -610,7 +586,7 @@ ShowWindow(path) {
         list.ModifyCol(3, , col1Ctl.Text)
         list.ModifyCol(4, , col2Ctl.Text)
         try {
-            test := MakeMatcher(modeRegex.Value ? 1 : 2, patternCtl.Value, wordsCtl.Value
+            test := MakeMatcher(patternCtl.Value, wordsCtl.Value
                 , allCtl.Value = 2, wholeCtl.Value, caseCtl.Value)
         } catch as err {
             statusCtl.Value := "Pattern error: " err.Message
@@ -618,7 +594,7 @@ ShowWindow(path) {
             return
         }
         if !test {
-            statusCtl.Value := modeRegex.Value ? "Type a pattern or pick a preset." : "Type some keywords."
+            statusCtl.Value := "Type a pattern, pick a preset or type some keywords."
             return
         }
         try {

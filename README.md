@@ -1,5 +1,7 @@
 # Ahk-projects
 
+- [Excel Parser](Excel%20Parser/README.md): search two columns of an Excel file with a regex or a
+  keyword list and save the matching and non-matching rows as two new Excel files.
 - [FolderDiff](FolderDiff/README.md): compare two AutoHotkey project folders and see every
   added, removed and changed file, down to the changed words in each line.
 - [FunctionSplitter](FunctionSplitter/README.md): split two similar include files into a shared

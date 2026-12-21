@@ -5,6 +5,9 @@
 - [Excel Extractor](Excel%20Extractor/README.md): read two columns of an Excel file as one text,
   pull values such as times, codes or MAC addresses out of it into new columns, and save them
   as a new Excel file.
+- [Excel Row Editor](Excel%20Row%20Editor/README.md): go through an Excel file row by row in edit
+  boxes, fill in missing data, pick MAC addresses out of the comments with checkboxes, and save
+  back to the same file.
 - [FolderDiff](FolderDiff/README.md): compare two AutoHotkey project folders and see every
   added, removed and changed file, down to the changed words in each line.
 - [FunctionSplitter](FunctionSplitter/README.md): split two similar include files into a shared

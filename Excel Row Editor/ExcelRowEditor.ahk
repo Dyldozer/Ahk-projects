@@ -1,0 +1,678 @@
+#Requires AutoHotkey v2.0
+#SingleInstance Force
+
+; =============================================================================
+;  Excel Row Editor
+;  Shows one row of an Excel file at a time in edit boxes, so missing data can
+;  be filled in and saved back to the same file. MAC addresses found in the
+;  comments are listed with checkboxes that put them in, or take them out of,
+;  the "MACs to add" and "MACs to remove" boxes.
+;  Needs Microsoft Excel installed.
+; =============================================================================
+
+; ---------------------------- SETTINGS ---------------------------------------
+
+HeaderRow    := 1          ; Row holding the column names. 0 = no header row.
+FirstColumn  := 1          ; Column of the account number (1 = A). The others follow it, in
+                           ; this order: tech id, start, stop, add, remove, comments.
+MissingColor := "FFF4C2"   ; Background of an empty box
+MacSeparator := ":"        ; How checked MACs are written: ":" "-" or "" (none)
+
+; "Save & next" writes the file to disk after this many rows. If your file is so
+; large that every save is slow, use for example 10. "Save row", opening another
+; file and closing the window always write to disk.
+RowsPerFileSave := 1
+
+; 02:5E:10:AF:33:C8, 02-5E-10-AF-33-C8, 025E.10AF.33C8 or 025E10AF33C8
+MacRx := "(?<![0-9A-Fa-f])(?<![0-9A-Fa-f][:.-])(?:(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}"
+    . "|(?:[0-9A-Fa-f]{4}\.){2}[0-9A-Fa-f]{4}|[0-9A-Fa-f]{12})(?![:.-]?[0-9A-Fa-f])"
+
+; -----------------------------------------------------------------------------
+
+if (A_LineFile = A_ScriptFullPath)
+    Main()
+
+Main() {
+    path := A_Args.Length ? A_Args[1] : PickFile()
+    editor := RowEditor()
+    while !(path != "" && editor.Open(path)) {
+        if (path = "")
+            ExitApp()
+        path := PickFile()
+    }
+}
+
+PickFile() => FileSelect(1, , "Select the Excel file to edit"
+    , "Excel Files (*.xlsx; *.xlsm; *.xlsb; *.xls)")
+
+; ---------------------------- MAC ADDRESSES ----------------------------------
+
+; The 12 hex digits of a MAC in any format, for comparing.
+MacKey(mac) => StrUpper(RegExReplace(mac, "[^0-9A-Fa-f]"))
+
+FormatMac(mac) => RegExReplace(MacKey(mac), "(..)(?!$)", "$1" MacSeparator)
+
+; Every different MAC in the text, in order: {key, mac, context}.
+FindMacs(text) {
+    out := [], seen := Map(), pos := 1
+    while RegExMatch(text, MacRx, &m, pos) {
+        pos := m.Pos + m.Len
+        key := MacKey(m[0])
+        if seen.Has(key)
+            continue
+        seen[key] := true
+        start := Max(1, m.Pos - 35)
+        before := SubStr(text, start, m.Pos - start)
+        after := SubStr(text, pos, 35)
+        if (start > 1)                                   ; cut at whole words
+            before := "..." RegExReplace(before, "^\S*\s+")
+        if (pos + 35 <= StrLen(text))
+            after := RegExReplace(after, "\s+\S*$") "..."
+        out.Push({key: key, mac: FormatMac(key)
+            , context: Trim(RegExReplace(before "[MAC]" after, "\s+", " "))})
+    }
+    return out
+}
+
+HasMac(text, key) {
+    for found in FindMacs(text)
+        if (found.key = key)
+            return true
+    return false
+}
+
+AddMac(text, key) {
+    if HasMac(text, key)
+        return text
+    text := RTrim(text, " `t`r`n")
+    return text (text = "" ? "" : "`n") FormatMac(key)
+}
+
+; Takes a MAC out in whatever format it is written, with the comma or the line
+; it leaves behind. Other text in the box is kept.
+RemoveMac(text, key) {
+    out := []
+    for line in StrSplit(text, "`n", "`r") {
+        pos := 1, hit := false
+        while RegExMatch(line, MacRx, &m, pos) {
+            if (MacKey(m[0]) = key) {
+                line := SubStr(line, 1, m.Pos - 1) SubStr(line, m.Pos + m.Len)
+                pos := m.Pos, hit := true
+            } else
+                pos := m.Pos + m.Len
+        }
+        if hit {
+            line := RegExReplace(line, "[,;]\s*(?=[,;]|$)")
+            line := Trim(RegExReplace(line, "^\s*[,;]\s*"))
+            if (line = "")
+                continue
+        }
+        out.Push(line)
+    }
+    s := ""
+    for line in out
+        s .= (A_Index = 1 ? "" : "`n") line
+    return s
+}
+
+; ---------------------------- EXCEL ------------------------------------------
+
+; Opens the workbook in its own hidden Excel, so workbooks you already have
+; open are not touched. Macros and link updates are disabled.
+OpenWorkbook(path) {
+    xl := ComObject("Excel.Application")
+    try {
+        xl.Visible := false
+        xl.DisplayAlerts := false
+        xl.AutomationSecurity := 3       ; msoAutomationSecurityForceDisable
+        ; The dummy passwords make a protected file fail instead of waiting
+        ; on a hidden password prompt. Other files ignore them.
+        wb := xl.Workbooks.Open(path, 0, false, , "-", "-", true)
+        if wb.ReadOnly
+            throw Error("It can only be opened read-only. If it is open in Excel or in use by "
+                . "someone else, close it there and try again.")
+        try wb.CheckCompatibility := false
+    } catch as err {
+        try wb.Close(false)
+        try xl.Quit()
+        throw err
+    }
+    return {app: xl, wb: wb}
+}
+
+CloseWorkbook(book) {
+    try book.wb.Close(false)
+    try book.app.Quit()
+}
+
+; The last row with anything in the seven columns.
+LastDataRow(sheet) {
+    cell := sheet.Range(sheet.Columns(FirstColumn), sheet.Columns(FirstColumn + 6))
+        .Find("*", , -4123, , 1, 2)      ; xlFormulas, xlByRows, xlPrevious
+    return cell ? cell.Row : 0
+}
+
+; The text of a cell as Excel displays it, but long numbers with all digits.
+ReadCell(book, cell) {
+    v := cell.Value2
+    if (v is String)
+        return StrReplace(StrReplace(v, "`r`n", "`n"), "`r", "`n")
+    if !(v is Float)                     ; TRUE / FALSE, or an error such as #N/A
+        return cell.Text
+    whole := (v = Floor(v) && Abs(v) < 1e16)
+    if (cell.NumberFormat = "General" || cell.NumberFormat = "@")
+        return whole ? Format("{:d}", Integer(v)) : Format("{:.15g}", v)
+    try text := book.app.WorksheetFunction.Text(v, cell.NumberFormatLocal)
+    catch
+        text := cell.Text
+    return whole && RegExMatch(text, "i)^-?\d[.,]?\d*E\+") ? Format("{:d}", Integer(v)) : text
+}
+
+; What a column holds, from its first filled cell: "text", "number", "time" or
+; "" when it is empty. New values are stored the same way.
+ColumnStyle(sheet, col) {
+    Loop 50 {
+        cell := sheet.Cells(HeaderRow + A_Index, col)
+        v := cell.Value2
+        if (v is String && v = "")
+            continue
+        if !(v is Float)
+            return {type: "text"}
+        fmt := cell.NumberFormat
+        return {type: IsTimeFormat(fmt) ? "time" : "number", format: fmt}
+    }
+    return {type: ""}
+}
+
+IsTimeFormat(fmt) => InStr(fmt, "h") > 0
+
+; Writes one box to its cell. kind: "id", "time" or "text".
+WriteCell(cell, kind, text, style) {
+    if (StrLen(text) > 32767)
+        throw Error("The text is longer than the 32,767 characters an Excel cell can hold.")
+    fmt := cell.NumberFormat
+    if (text = "" || fmt = "@") {
+        cell.Value2 := text
+        return
+    }
+    if (kind = "id" && style.type = "number" && RegExMatch(text, "^(0|[1-9]\d{0,14})$")) {
+        cell.Value2 := Float(text)       ; Excel keeps only 15 digits of a number
+        return
+    }
+    if (kind = "time") {
+        isTime := IsTimeFormat(fmt)
+        if (!isTime && fmt = "General" && style.type = "time") {
+            cell.NumberFormat := style.format
+            isTime := true
+        }
+        if (isTime && (clock := ClockTime(text)) != "") {
+            cell.Value2 := clock
+            return
+        }
+        ; Like typing it into Excel, unless the column holds text or Excel would
+        ; read it as a formula or drop a leading 0.
+        if (style.type != "text" && !RegExMatch(text, "^([=+\-@]|0\d+$)")) {
+            cell.Value2 := text
+            return
+        }
+    }
+    cell.Value2 := "'" text              ; the ' tells Excel to keep it as text
+}
+
+; 9:30, 930, 1526, 9:30a, 9:30 pm -> 24-hour "15:26", or "" if it is not a time.
+ClockTime(text) {
+    if !RegExMatch(Trim(text), "i)^(\d{1,2}):?(\d{2})\s*(?:([ap])\.?(?:m\.?)?)?$", &m)
+        return ""
+    h := Integer(m[1])
+    if (m[2] > 59 || h > 23 || (m[3] != "" && (h < 1 || h > 12)))
+        return ""
+    if (m[3] != "")
+        h := Mod(h, 12) + (m[3] = "p" ? 12 : 0)
+    return Format("{:02}:{}", h, m[2])
+}
+
+; ---------------------------- WINDOW -----------------------------------------
+
+class RowEditor {
+    book := "", sheet := "", path := "", sheetName := ""
+    row := 0, first := 0, last := 0, lastData := 0
+    unsavedRows := 0                     ; rows in Excel's memory but not on disk yet
+
+    __New() {
+        this.refreshLater := (*) => this.RefreshMacs()
+        this.Build()
+        OnExit((*) => (this.CloseBook(), 0))
+    }
+
+    Build() {
+        g := this.gui := Gui("+Resize +MinSize900x640", "Excel Row Editor")
+        g.MarginX := 14, g.MarginY := 12
+        g.SetFont("s10", "Segoe UI")
+
+        ; ----- File -----
+        g.Add("Button", "xm ym w110 h28", "Open file...").OnEvent("Click", (*) => this.OpenOther())
+        this.fileText := g.Add("Text", "x134 yp+5 w590 r1 +0x4000 +0x80")   ; long paths end in ...
+        this.sheetText := g.Add("Text", "x744 yp w45", "Sheet:")
+        this.sheetCtl := g.Add("DropDownList", "x792 yp-4 w194")
+        this.sheetCtl.OnEvent("Change", (*) => this.ChangeSheet())
+
+        ; ----- Row number, and the rows to work on -----
+        g.SetFont("s18 bold")
+        this.rowText := g.Add("Text", "xm y50 w150 h34 +0x200")
+        g.SetFont("s10 norm")
+        this.posText := g.Add("Text", "x166 y50 w170 h34 +0x200")
+        g.Add("Text", "x344 y50 h34 +0x200", "Begin row:")
+        this.beginCtl := g.Add("Edit", "x416 y54 w70 Number")
+        g.Add("Text", "x502 y50 h34 +0x200", "End row:")
+        this.endCtl := g.Add("Edit", "x562 y54 w70 Number")
+        g.Add("Button", "x642 y53 w90 h28", "Set range").OnEvent("Click", (*) => this.SetRange())
+        this.prevBtn := g.Add("Button", "x776 y53 w100 h28", "< Previous")
+        this.nextBtn := g.Add("Button", "x886 y53 w100 h28", "Next >")
+        this.prevBtn.OnEvent("Click", (*) => this.Go(-1))
+        this.nextBtn.OnEvent("Click", (*) => this.Go(1))
+
+        ; ----- Full comments -----
+        g.Add("Text", "xm y94", "Full comments:")
+        g.SetFont("s11")
+        comments := g.Add("Edit", "xm y115 w972 h180 Multi WantReturn VScroll")
+        g.SetFont("s10")
+        this.commentsCtl := comments
+
+        ; ----- The other columns -----
+        account := this.AddField(14, "Account number:")
+        tech := this.AddField(261, "Tech ID:")
+        start := this.AddField(508, "Start time:")
+        stop := this.AddField(755, "Stop time:")
+        this.add := this.AddMacPanel(14, "MACs to add:")
+        this.rem := this.AddMacPanel(508, "MACs to remove:")
+        this.add.other := this.rem, this.rem.other := this.add
+
+        ; In the order of the Excel columns.
+        this.fields := [
+            {name: "Account number", ctl: account, kind: "id"},
+            {name: "Tech ID", ctl: tech, kind: "id"},
+            {name: "Start time", ctl: start, kind: "time"},
+            {name: "Stop time", ctl: stop, kind: "time"},
+            {name: "MACs to add", ctl: this.add.edit, kind: "text", wrap: true},
+            {name: "MACs to remove", ctl: this.rem.edit, kind: "text", wrap: true},
+            {name: "Full comments", ctl: comments, kind: "text"}
+        ]
+        for f in this.fields {
+            f.loaded := "", f.yellow := false
+            f.ctl.OnEvent("Change", (*) => this.BoxChanged())
+        }
+        comments.OnEvent("Change", (*) => SetTimer(this.refreshLater, -300))   ; wait for a pause
+
+        ; ----- Bottom -----
+        this.statusCtl := g.Add("Text", "xm y651 w590 r1 +0x4000")
+        this.undoBtn := g.Add("Button", "x618 y645 w120 h30", "Undo changes")
+        this.saveBtn := g.Add("Button", "x748 y645 w100 h30", "Save row")
+        this.saveNextBtn := g.Add("Button", "x858 y645 w128 h30 Default", "Save && next >")
+        this.undoBtn.OnEvent("Click", (*) => this.ShowRow(this.row))
+        this.saveBtn.OnEvent("Click", (*) => this.SaveRow(true))
+        this.saveNextBtn.OnEvent("Click", (*) => this.SaveAndNext())
+
+        g.OnEvent("Size", (gui, minMax, w, h) => this.Resize(minMax, w, h))
+        g.OnEvent("Close", (*) => this.Close())
+    }
+
+    ; A label with a one-line edit box under it.
+    AddField(x, label) {
+        this.gui.Add("Text", "x" x " y307", label)
+        return this.gui.Add("Edit", "x" x " y328 w231")
+    }
+
+    ; A multi-line edit box with the list of MACs found in the comments under it.
+    AddMacPanel(x, label) {
+        g := this.gui, p := {}
+        p.label := g.Add("Text", "x" x " y367 w300", label)
+        p.edit := g.Add("Edit", "x" x " y388 w475 h72 Multi WantReturn VScroll")
+        p.hint := g.Add("Text", "x" x " y467 w400", "Found in comments (check to put in the box above):")
+        p.list := g.Add("ListView", "x" x " y488 w475 h145 Checked Grid -Multi NoSortHdr"
+            , ["MAC address", "Text around it"])
+        p.list.ModifyCol(1, 150)
+        p.list.OnEvent("ItemCheck", (ctl, item, *) => this.MacChecked(p, item))
+        return p
+    }
+
+    ; Extra width goes to the comments and MAC panels, extra height to the MAC lists.
+    Resize(minMax, w, h) {
+        if (minMax = -1)
+            return
+        half := (w - 28 - 22) // 2
+        this.commentsCtl.Move(, , w - 28)
+        this.fileText.Move(, , w - 410)
+        this.sheetText.Move(w - 256), this.sheetCtl.Move(w - 208)
+        this.prevBtn.Move(w - 224), this.nextBtn.Move(w - 114)
+        for i, p in [this.add, this.rem] {
+            x := 14 + (i - 1) * (half + 22)
+            p.label.Move(x)
+            p.edit.Move(x, , half)
+            p.hint.Move(x)
+            p.list.Move(x, , half, h - 542)
+            p.list.ModifyCol(2, half - 175)
+        }
+        this.statusCtl.Move(, h - 36, w - 410)
+        this.undoBtn.Move(w - 382, h - 42)
+        this.saveBtn.Move(w - 252, h - 42)
+        this.saveNextBtn.Move(w - 142, h - 42)
+        for ctl in this.gui
+            ctl.Redraw()
+    }
+
+    ; ----- Files, sheets and ranges -----
+
+    ; Returns true when the file is open and shown.
+    Open(path) {
+        ToolTip("Opening " path " ...")
+        book := ""
+        try {
+            book := OpenWorkbook(path)
+            names := []
+            for ws in book.wb.Worksheets
+                names.Push(ws.Name)
+            active := book.wb.ActiveSheet.Name
+        } catch as err {
+            ToolTip()
+            if book
+                CloseWorkbook(book)
+            this.Warn("Could not open the file:`n" path "`n`n" err.Message)
+            return false
+        }
+        ToolTip()
+        this.CloseBook()
+        this.book := book, this.path := path
+        this.fileText.Value := path
+        this.sheetCtl.Delete()
+        this.sheetCtl.Add(names)
+        try this.sheetCtl.Text := active
+        catch
+            this.sheetCtl.Value := 1     ; a chart sheet was active
+        this.LoadSheet()
+        this.gui.Show(DllCall("IsWindowVisible", "ptr", this.gui.Hwnd) ? "" : "w1000 h687")
+        return true
+    }
+
+    OpenOther() {
+        if !this.MayLeaveRow() || (this.unsavedRows && !this.SaveFile())
+            return
+        path := PickFile()
+        if (path = "")
+            return
+        if (path = this.path)
+            this.Status("That file is already open.")
+        else
+            this.Open(path)
+    }
+
+    ChangeSheet() {
+        if (this.sheetCtl.Text = this.sheetName)
+            return
+        if this.MayLeaveRow()
+            this.LoadSheet()
+        else
+            this.sheetCtl.Text := this.sheetName
+    }
+
+    LoadSheet() {
+        this.sheetName := this.sheetCtl.Text
+        this.sheet := this.book.wb.Worksheets.Item(this.sheetName)
+        try {
+            this.lastData := Max(LastDataRow(this.sheet), HeaderRow + 1)
+            for i, f in this.fields
+                f.style := ColumnStyle(this.sheet, FirstColumn + i - 1)
+        } catch as err {
+            this.lastData := HeaderRow + 1
+            this.Warn("Could not read the sheet:`n" err.Message)
+        }
+        this.first := HeaderRow + 1, this.last := this.lastData
+        this.beginCtl.Value := this.first, this.endCtl.Value := this.last
+        this.ShowRow(this.first)
+    }
+
+    SetRange() {
+        b := this.beginCtl.Value, e := this.endCtl.Value
+        b := (b = "") ? HeaderRow + 1 : Max(Integer(b), HeaderRow + 1)
+        e := (e = "") ? this.lastData : Min(Integer(e), this.lastData)
+        if (b > e) {
+            this.Warn("The begin row must not be after the end row.`nThis sheet has data in rows "
+                (HeaderRow + 1) " to " this.lastData ".")
+            return
+        }
+        inside := (this.row >= b && this.row <= e)
+        if (!inside && !this.MayLeaveRow())
+            return
+        this.first := b, this.last := e
+        this.beginCtl.Value := b, this.endCtl.Value := e
+        if inside
+            this.ShowPosition()
+        else
+            this.ShowRow(b)
+    }
+
+    ; ----- Rows -----
+
+    ShowRow(row) {
+        try {
+            texts := []
+            for i, f in this.fields
+                texts.Push(ReadCell(this.book, this.sheet.Cells(row, FirstColumn + i - 1)))
+        } catch as err {
+            this.Warn("Could not read row " row ":`n" err.Message)
+            return false
+        }
+        SetTimer(this.refreshLater, 0)
+        this.row := row
+        for i, f in this.fields {
+            f.ctl.Value := texts[i]
+            f.loaded := f.ctl.Value      ; as the box gives it back, to compare with later
+        }
+        this.ShowPosition()
+        this.RefreshMacs()
+        this.BoxChanged()
+        return true
+    }
+
+    ShowPosition() {
+        this.rowText.Value := "Row " this.row
+        this.posText.Value := (this.row - this.first + 1) " of " (this.last - this.first + 1) " in range"
+        this.prevBtn.Enabled := this.row > this.first
+        this.nextBtn.Enabled := this.row < this.last
+    }
+
+    Go(step) {
+        row := this.row + step
+        if (row < this.first || row > this.last || !this.MayLeaveRow())
+            return
+        this.ShowRow(row)
+    }
+
+    Changed() {
+        out := []
+        for i, f in this.fields
+            if !(f.ctl.Value == f.loaded)
+                out.Push(i)
+        return out
+    }
+
+    ; Asks what to do with unsaved changes. False = stay on this row.
+    MayLeaveRow() {
+        if !this.Changed().Length
+            return true
+        this.gui.Opt("+OwnDialogs")
+        answer := MsgBox("Row " this.row " has unsaved changes. Save them?", "Excel Row Editor"
+            , "YesNoCancel Icon?")
+        return answer = "No" || (answer = "Yes" && this.SaveRow(true))
+    }
+
+    ; Writes the changed boxes, and only those, to their cells.
+    SaveRow(toDisk) {
+        changed := this.Changed()
+        if !changed.Length {
+            if (this.unsavedRows && toDisk)
+                return this.SaveFile()
+            this.Status("Nothing to save in row " this.row ".")
+            return true
+        }
+        try {
+            formulas := ""
+            for i in changed
+                if this.sheet.Cells(this.row, FirstColumn + i - 1).HasFormula
+                    formulas .= "`n" this.fields[i].name
+            if (formulas != "") {
+                this.gui.Opt("+OwnDialogs")
+                if (MsgBox("These cells hold a formula, which your text will replace:`n" formulas
+                    , "Excel Row Editor", "OKCancel Icon!") != "OK")
+                    return false
+            }
+            for i in changed {
+                f := this.fields[i], cell := this.sheet.Cells(this.row, FirstColumn + i - 1)
+                WriteCell(cell, f.kind, f.ctl.Value, f.style)
+                f.loaded := f.ctl.Value
+                if (A_Index = 1)
+                    this.unsavedRows++
+                if (f.HasOwnProp("wrap") && InStr(f.ctl.Value, "`n"))
+                    try cell.WrapText := true
+            }
+        } catch as err {
+            this.BoxChanged()
+            this.Warn("Could not write row " this.row ":`n" err.Message)
+            return false
+        }
+        if ((toDisk || this.unsavedRows >= RowsPerFileSave) && !this.SaveFile())
+            return false
+        saved := this.row
+        this.ShowRow(saved)              ; show it the way Excel stored it
+        this.Status("Row " saved " saved." this.NotOnDisk())
+        return true
+    }
+
+    SaveAndNext() {
+        ; Enter in a range box sets the range instead.
+        focus := this.gui.FocusedCtrl
+        if (focus = this.beginCtl || focus = this.endCtl)
+            return this.SetRange()
+        saved := this.row
+        hadChanges := this.Changed().Length
+        if !this.SaveRow(false)
+            return
+        if (saved >= this.last) {
+            if this.unsavedRows && !this.SaveFile()
+                return
+            this.Status((hadChanges ? "Row " saved " saved. " : "") "This is the last row in the range.")
+        } else if (this.ShowRow(saved + 1) && hadChanges)
+            this.Status("Row " saved " saved." this.NotOnDisk())
+    }
+
+    NotOnDisk() => this.unsavedRows ? " Rows not written to disk yet: " this.unsavedRows "." : ""
+
+    SaveFile() {
+        this.Status("Saving the file...")
+        try this.book.wb.Save()
+        catch as err {
+            this.Status("The file is NOT saved.")
+            this.Warn("Could not save the file:`n" err.Message
+                "`n`nYour changes are kept while this window stays open. Click Save row to try again.")
+            return false
+        }
+        this.unsavedRows := 0
+        this.Status("File saved.")
+        return true
+    }
+
+    ; ----- Boxes and MAC lists -----
+
+    ; Colors the empty boxes, checks the MACs that are in the boxes, sets the status.
+    BoxChanged() {
+        for f in this.fields {
+            empty := (Trim(f.ctl.Value, " `t`r`n") = "")
+            if (empty != f.yellow) {
+                f.yellow := empty
+                f.ctl.Opt("Background" (empty ? MissingColor : "Default"))
+                f.ctl.Redraw()
+            }
+        }
+        this.SyncChecks()
+        this.Status(this.Changed().Length ? "This row has unsaved changes." : "")
+    }
+
+    ; Lists the MACs in the comments under both boxes.
+    RefreshMacs() {
+        was := Critical("On")            ; no checkbox events halfway through
+        this.found := FindMacs(this.commentsCtl.Value)
+        for p in [this.add, this.rem] {
+            p.list.Opt("-Redraw")
+            p.list.Delete()
+            for m in this.found
+                p.list.Add(HasMac(p.edit.Value, m.key) ? "Check" : "", m.mac, m.context)
+            p.list.Opt("+Redraw")
+        }
+        Critical(was)
+    }
+
+    SyncChecks() {
+        was := Critical("On")
+        for p in [this.add, this.rem]
+            for i, m in this.found
+                if (i <= p.list.GetCount()) {
+                    want := HasMac(p.edit.Value, m.key)
+                    if (want != this.IsChecked(p, i))
+                        p.list.Modify(i, want ? "Check" : "-Check")
+                }
+        Critical(was)
+    }
+
+    IsChecked(p, item) => p.list.GetNext(item - 1, "C") = item
+
+    ; A box was checked or unchecked: puts the MAC in the edit box or takes it out.
+    MacChecked(p, item) {
+        if (item < 1 || item > this.found.Length || item > p.list.GetCount())
+            return
+        key := this.found[item].key
+        checked := this.IsChecked(p, item)
+        if (checked = HasMac(p.edit.Value, key))
+            return
+        if checked {
+            p.edit.Value := AddMac(p.edit.Value, key)
+            if HasMac(p.other.edit.Value, key)       ; a MAC is added or removed, not both
+                p.other.edit.Value := RemoveMac(p.other.edit.Value, key)
+        } else
+            p.edit.Value := RemoveMac(p.edit.Value, key)
+        this.BoxChanged()
+    }
+
+    ; ----- Closing and messages -----
+
+    ; Returning true keeps the window open.
+    Close() {
+        if !this.MayLeaveRow()
+            return true
+        if (this.unsavedRows && !this.SaveFile()) {
+            this.gui.Opt("+OwnDialogs")
+            if (MsgBox("Close anyway and lose the changes that are not in the file?", "Excel Row Editor"
+                , "YesNo Icon! Default2") != "Yes")
+                return true
+            this.unsavedRows := 0
+        }
+        ExitApp()
+    }
+
+    CloseBook() {
+        if !this.book
+            return
+        if this.unsavedRows
+            try this.book.wb.Save()
+        this.sheet := ""
+        CloseWorkbook(this.book)
+        this.book := "", this.unsavedRows := 0
+    }
+
+    Status(text) {
+        this.statusCtl.Value := text
+    }
+
+    Warn(text) {
+        this.gui.Opt("+OwnDialogs")
+        MsgBox(text, "Excel Row Editor", "Icon!")
+    }
+}

@@ -21,7 +21,8 @@ you want to keep your own).
 1. Run `ExcelExtractor.ahk` and pick the file (`.xlsx`, `.xlsm`, `.xlsb`, `.xls` or `.csv`).
    Microsoft Excel must be installed. The file is opened read-only and is never changed.
 2. Pick the **Sheet**, **Column 1** and **Column 2**. The two cells of each row are joined
-   with a space and searched as one text.
+   with a space and searched as one text. **Save this text too** (on by default) adds that
+   joined text to the new file as the column `Text`.
 3. Set up the **Output columns**. Each one has:
    - **Column name**: the header in the new file.
    - **Comes after**: keywords, comma-separated, such as `start time, start`. The value must

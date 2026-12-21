@@ -434,6 +434,7 @@ ShowWindow(path) {
     g.Add("Text", "x+15 yp+3", "Column 2:")
     col2Ctl := g.Add("DropDownList", "x+5 yp-3 w280")
     g.Add("Text", "x+10 yp+3", "(read as one text)")
+    textCtl := g.Add("CheckBox", "x+15 Checked", "Save this text too")
 
     g.Add("Text", "xm y+15", "Output columns:")
     g.Add("Text", "x+10", "Rules with the same column name fill one column: the first rule that finds a value wins.")
@@ -957,6 +958,11 @@ ShowWindow(path) {
         if idCol
             heads.Push(headerNames[idCol])
         textFrom := addRow ? 2 : 1           ; first column saved as text
+        textCol := 0                         ; where the text of columns 1 and 2 goes, 0 = not saved
+        if textCtl.Value {
+            heads.Push("Text")
+            textCol := heads.Length
+        }
         firstValue := heads.Length + 1
         for name in outNames
             heads.Push(name)
@@ -985,6 +991,10 @@ ShowWindow(path) {
                 arr[n, c] := idTexts[f.i]
                 c++
             }
+            if textCol {
+                arr[n, c] := SubStr(f.text, 1, 32767)    ; the most an Excel cell can hold
+                c++
+            }
             for v in f.values {
                 arr[n, c] := v
                 c++
@@ -1000,10 +1010,16 @@ ShowWindow(path) {
             lastCell := ws.Cells(keep.Length + 1, heads.Length)
             if (SaveAsText && textFrom <= heads.Length)
                 ws.Range(ws.Cells(1, textFrom), lastCell).NumberFormat := "@"
+            if textCol                       ; always text, so "=..." or "-..." is not a formula
+                ws.Columns.Item(textCol).NumberFormat := "@"
             rng := ws.Range(ws.Cells(1, 1), lastCell)
             rng.Value2 := arr
             ws.Range("1:1").Font.Bold := true
             rng.Columns.AutoFit()
+            if textCol {                     ; long tickets: one line each, not a very wide column
+                ws.Columns.Item(textCol).WrapText := false
+                ws.Columns.Item(textCol).ColumnWidth := 60
+            }
             for k, wrap in outWrap           ; one value per line: wrap so every line shows
                 if wrap
                     ws.Columns.Item(firstValue + k - 1).WrapText := true

@@ -1,5 +1,6 @@
 #Requires AutoHotkey v2.0
 #SingleInstance Force
+#Include "%A_ScriptDir%\TicketParser.ahk"
 
 ; =============================================================================
 ;  Excel Extractor
@@ -9,6 +10,8 @@
 ;  a "Start" column can pull out 15:26 and a "Stop" column 16:30.
 ;  Each output column has its own rule: the keywords the value comes after
 ;  (or none, to find it anywhere) and a regular expression for the value.
+;  The start time, stop time and tech id have their own reader for free-typed
+;  text, TicketParser.ahk, which must be in the same folder.
 ;  Saves the output columns as a new Excel file.
 ;  Needs Microsoft Excel installed. The source workbook is opened read-only
 ;  and is never changed.
@@ -51,7 +54,17 @@ RangeStartRx := TimeRx "(?=" RangeDash TimeRx RangeEnd ")"
 RangeStopRx  := TimeRx RangeDash "\K" TimeRx RangeEnd
 
 ; Ready-made value patterns for the "Preset" list. Add your own.
+; {start}, {stop}, {tech} and {check} are not regexes: they are read by
+; TicketParser.ahk and need no keywords.
 ValuePresets := [
+    {name: "Ticket start time, however it is typed"
+   , pattern: "{start}"},
+    {name: "Ticket stop time, however it is typed"
+   , pattern: "{stop}"},
+    {name: "Ticket tech id, however it is typed"
+   , pattern: "{tech}"},
+    {name: "Ticket check: what is missing or was guessed"
+   , pattern: "{check}"},
     {name: "Time, any format: 9:30, 15:26, 1526, 9:30a, 9:30 pm"
    , pattern: TimeRx},
     {name: "Time range, first time (start): 15:26 - 16:30 -> 15:26"
@@ -90,14 +103,11 @@ ValuePresets := [
 ; or after "Use defaults").
 ; take: 1 = first match, 2 = all matches comma-separated, 3 = all matches one per line
 ; Rules with the same name fill one column: the first that finds a value wins.
-; So "Start" is the first time of a range such as 15:26-16:30, or else the
-; time after "start".
 DefaultColumns := [
-    {name: "Tech", keywords: "tech", value: "\d+", take: 1},
-    {name: "Start", keywords: "", value: RangeStartRx, take: 1},
-    {name: "Start", keywords: "start time, start", value: TimeRx, take: 1},
-    {name: "Stop", keywords: "", value: RangeStopRx, take: 1},
-    {name: "Stop", keywords: "stop time, stop, end time, end", value: TimeRx, take: 1},
+    {name: "Tech", keywords: "", value: "{tech}", take: 1},
+    {name: "Start", keywords: "", value: "{start}", take: 1},
+    {name: "Stop", keywords: "", value: "{stop}", take: 1},
+    {name: "Check", keywords: "", value: "{check}", take: 1},
     {name: "Closing codes", keywords: "closing codes, closing code", value: "z[a-z]{2}\b", take: 2}
 ]
 
@@ -131,6 +141,11 @@ PickFile() => FileSelect(1, , "Select the Excel file to extract from"
 MakeExtractor(keywords, value, takeAll, caseSensitive) {
     if (Trim(value) = "")
         throw Error("the value regex is empty")
+    if (field := TicketField(value)) {
+        if (Trim(keywords, " `t`r`n,") != "")
+            throw Error(value " finds its own keywords: empty the Comes after box")
+        return (text) => (v := ParseTicket(text).%field%) = "" ? [] : [v]
+    }
     try RegExMatch("", value)
     catch as err
         throw Error("value regex: " err.Message, , err.Extra)
@@ -191,6 +206,9 @@ MakeExtractor(keywords, value, takeAll, caseSensitive) {
         }
     }
 }
+
+; "start", "stop", "tech" or "check" for a value such as {start}, "" for a regex.
+TicketField(value) => RegExMatch(value, "i)^\s*\{(start|stop|tech|check)\}\s*$", &m) ? StrLower(m[1]) : ""
 
 ; Joins the values of one output column the way its Take setting says.
 JoinValues(vals, take) {
@@ -388,6 +406,7 @@ ShowWindow(path) {
     book := "", data := "", sheet := ""
     textCache := Map(), startR := 1
     headerNames := []                    ; header name (or letter) of each sheet column
+    view := []                           ; the entries of found shown in the preview list
     found := ""                          ; one {row, i, text, values, hitAny} per data row
     tryLater := (*) => TryIt()
 
@@ -408,6 +427,7 @@ ShowWindow(path) {
     g.Add("Text", "x+15 yp+3", "Header row:")
     headerCtl := g.Add("Edit", "x+5 yp-3 w50 Number", HeaderRow)
     caseCtl := g.Add("CheckBox", "x+20 yp+3", "Case-sensitive")
+    problemCtl := g.Add("CheckBox", "x+20", "Preview only rows to check (missing or unsure)")
 
     g.Add("Text", "xm y+15", "Column 1:")
     col1Ctl := g.Add("DropDownList", "x+5 yp-3 w280")
@@ -474,6 +494,7 @@ ShowWindow(path) {
     for ctl in [col1Ctl, col2Ctl]
         ctl.OnEvent("Change", (*) => Preview())
     caseCtl.OnEvent("Click", (*) => (Preview(), TryIt()))
+    problemCtl.OnEvent("Click", (*) => Preview())
     colList.OnEvent("ItemSelect", PickColumn)
     for ctl in [wordsCtl, valueCtl, testCtl]
         ctl.OnEvent("Change", (*) => SetTimer(tryLater, -300))   ; wait for typing to pause
@@ -548,7 +569,7 @@ ShowWindow(path) {
             data := ReadSheet(sheet)
         } catch as err {
             ToolTip()
-            data := "", found := ""
+            data := "", found := "", view := []
             col1Ctl.Delete(), col2Ctl.Delete(), idCtl.Delete(), list.Delete()
             statusCtl.Value := ""
             MsgBox("Could not read the sheet:`n" err.Message, title, "Icon!")
@@ -701,6 +722,8 @@ ShowWindow(path) {
         if (presetCtl.Value < 2)
             return
         valueCtl.Value := ValuePresets[presetCtl.Value - 1].pattern
+        if TicketField(valueCtl.Value)
+            wordsCtl.Value := ""             ; these find their own keywords
         presetCtl.Choose(1)              ; so the same preset can be picked again later
         TryIt()
     }
@@ -724,16 +747,16 @@ ShowWindow(path) {
     }
 
     UseRowText(lv, row) {
-        if (!row || !found || row > found.Length)
+        if (!row || row > view.Length)
             return
-        testCtl.Value := OneLine(found[row].text)
+        testCtl.Value := OneLine(view[row].text)
         TryIt()
     }
 
     ; Right-click on the preview: works on the selected rows when the clicked
     ; row is one of them, otherwise on the clicked row only.
     ShowRowMenu(lv, item, isRightClick, x, y) {
-        if (!item || !found)
+        if (!item || item > view.Length)
             return
         menuRows := []
         r := 0
@@ -752,7 +775,7 @@ ShowWindow(path) {
     CopyRowText(*) {
         s := ""
         for r in menuRows
-            s .= (A_Index = 1 ? "" : "`r`n") OneLine(found[r].text)
+            s .= (A_Index = 1 ? "" : "`r`n") OneLine(view[r].text)
         A_Clipboard := s
         Notify("Copied the text of " menuRows.Length " row" (menuRows.Length = 1 ? "" : "s"))
     }
@@ -810,7 +833,7 @@ ShowWindow(path) {
     ; ---- preview and saving ----
 
     Preview() {
-        found := ""
+        found := "", view := []
         list.Delete()
         while (list.GetCount("Col") > 2)      ; Row and Text stay
             list.DeleteCol(3)
@@ -829,7 +852,7 @@ ShowWindow(path) {
                 return
             }
         }
-        outNames := [], outWrap := [], groupOf := []
+        outNames := [], outWrap := [], groupOf := [], isCheck := [], hasCheck := false
         index := Map()
         index.CaseSense := false
         for c in cols {
@@ -837,6 +860,8 @@ ShowWindow(path) {
                 outNames.Push(c.name), outWrap.Push(false)
                 index[c.name] := outNames.Length
             }
+            isCheck.Push(TicketField(c.value) = "check")     ; a note, not a value that was found
+            hasCheck := hasCheck || isCheck[isCheck.Length]
             gi := index[c.name]
             groupOf.Push(gi)
             if (c.take = 3)
@@ -853,13 +878,13 @@ ShowWindow(path) {
         }
         same := (col1Ctl.Value = col2Ctl.Value)
 
-        found := [], counts := [], withAny := 0
+        found := [], counts := [], withAny := 0, withCheck := 0
         Loop outNames.Length
             counts.Push(0)
         r := startR
         while (r <= data.rowCount) {
             text := same ? t1[r] : Trim(t1[r] " " t2[r])
-            vals := [], hitAny := false
+            vals := [], hitAny := false, toCheck := false
             Loop outNames.Length
                 vals.Push("")
             for k, rule in rules {
@@ -870,17 +895,30 @@ ShowWindow(path) {
                 if (v != "") {
                     vals[gi] := v
                     counts[gi]++
-                    hitAny := true
+                    if isCheck[k]
+                        toCheck := true
+                    else
+                        hitAny := true
                 }
             }
+            if !hasCheck                             ; without a check column: any empty value
+                for v in vals
+                    if (v = "")
+                        toCheck := true
+            withCheck += toCheck
             withAny += hitAny
             found.Push({row: data.firstRow + r - 1, i: r, text: text, values: vals, hitAny: hitAny})
+            if (toCheck || !problemCtl.Value)
+                view.Push(found[found.Length])
+            if (Mod(found.Length, 2000) = 0)
+                ToolTip("Extracting: row " r " of " data.rowCount "...")
             r++
         }
 
+        ToolTip()
         list.Opt("-Redraw")
         shown := 0
-        for f in found {
+        for f in view {
             if (++shown > MaxPreviewRows)
                 break
             cells := [f.row, OneLine(f.text)]
@@ -889,10 +927,10 @@ ShowWindow(path) {
             list.Add(, cells*)
         }
         list.Opt("+Redraw")
-        s := withAny " of " found.Length " rows have a value."
+        s := withAny " of " found.Length " rows have a value.   To check: " withCheck "."
         for k, name in outNames
             s .= "   " name ": " counts[k]
-        if (found.Length > MaxPreviewRows)
+        if (view.Length > MaxPreviewRows)
             s .= "   (preview shows the first " MaxPreviewRows ")"
         statusCtl.Value := s
     }

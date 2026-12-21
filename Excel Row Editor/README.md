@@ -1,0 +1,48 @@
+# Excel Row Editor (AutoHotkey v2)
+
+Shows one row of an Excel file at a time in edit boxes, so you can fill in missing data and
+save it back to the same file. Microsoft Excel must be installed.
+
+The sheet needs these columns, in this order, starting in column A with the names in row 1:
+account number, tech id, start time, stop time, MACs to add, MACs to remove, full comments.
+
+## Use
+
+1. Run `ExcelRowEditor.ahk` and pick the file (`.xlsx`, `.xlsm`, `.xlsb` or `.xls`). Close it
+   in Excel first: a file that is in use can't be saved to.
+2. To work on part of the sheet, type the **Begin row** and **End row** and click **Set range**
+   (or press Enter in one of them). The numbers are Excel's own row numbers.
+3. Fill in the boxes. Empty ones are yellow.
+4. The lists under **MACs to add** and **MACs to remove** show every MAC address in the
+   comments, with the text around it. Check one to put it in the box above, uncheck it to take
+   it out. A MAC checked on one side is taken out of the other. The lists follow along when you
+   edit the comments or type a MAC yourself.
+5. **Save row** writes the row to the file. **Save & next** also goes to the next row.
+   **Undo changes** puts back what was last saved. **Previous** and **Next** don't save by
+   themselves; they ask when there are unsaved changes.
+
+## How values are saved
+
+- Only the boxes you changed are written. Changes are made in the original file, and there is
+  no undo after saving, so keep a copy of an important file.
+- MACs are found as `02:5E:10:AF:33:C8`, `02-5E-10-AF-33-C8`, `025E.10AF.33C8` and
+  `025E10AF33C8`. Checked ones are written as `02:5E:10:AF:33:C8`, one per line. Any 12-digit
+  number looks like the last format, so it is listed too.
+- If a time column holds real Excel times, `9:30`, `930`, `1526`, `9:30a` and `4:15 pm` are all
+  stored as Excel times. If it holds text, they are stored as you typed them.
+- Account numbers and tech IDs are stored as numbers if the column already holds numbers,
+  otherwise as text. Numbers over 15 digits are always text, because Excel would change the
+  last digits.
+
+`.csv` files are not supported: Excel would damage long account numbers when saving them.
+Save the file as `.xlsx` first. Password-protected files are not supported either.
+
+## Settings (top of the script)
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `HeaderRow` | `1` | Row holding the column names. `0` = no header |
+| `FirstColumn` | `1` | Column of the account number (1 = A); the other six follow it |
+| `MissingColor` | `FFF4C2` | Background of an empty box |
+| `MacSeparator` | `":"` | How checked MACs are written: `":"`, `"-"` or `""` |
+| `RowsPerFileSave` | `1` | **Save & next** writes the file to disk after this many rows. Raise it (for example `10`) if saving a very large file is slow; rows not on disk yet are lost if the computer crashes |

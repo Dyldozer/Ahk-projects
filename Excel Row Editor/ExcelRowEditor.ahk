@@ -180,7 +180,13 @@ CodeMatches(search, code, description) {
 ; Opens the workbook in its own hidden Excel, so workbooks you already have
 ; open are not touched. Macros and link updates are disabled.
 OpenWorkbook(path) {
-    xl := ComObject("Excel.Application")
+    try xl := ComObject("Excel.Application")
+    catch as err {
+        if (err.Message ~= "i)800401F3|80040154")   ; invalid class string, class not registered
+            throw Error("The desktop version of Microsoft Excel is not installed on this computer. "
+                . "This tool needs it to open and save files.")
+        throw err
+    }
     try {
         xl.Visible := false
         xl.DisplayAlerts := false

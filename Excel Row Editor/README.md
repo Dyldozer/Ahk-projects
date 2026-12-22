@@ -50,6 +50,9 @@ The window is made with [AxAHK](https://github.com/owhs/AxAHK), which is not inc
    colors. Set `WindowTheme` at the top of the modern script to `"dark"` or `"light"` if it should
    not follow Windows.
 
+To try the window without Excel, run `ExcelRowEditorDemo.ahk`: it opens it with made-up rows and
+saves nothing to a file. It needs the `lib` folder and the two other scripts too.
+
 ## How values are saved
 
 - If column I, J, K, L or M has no name in the header row, it gets one the first time something is

@@ -17,7 +17,13 @@ account number, tech id, start time, stop time, MACs to add, MACs to remove, ful
    comments, with the text around it. Check one to put it in the box above, uncheck it to take
    it out. A MAC checked on one side is taken out of the other. The lists follow along when you
    edit the comments or type a MAC yourself.
-5. **Save row** writes the row to the file. **Save & next** also goes to the next row.
+5. The **Codes** list works the same way: check a code to put it in the box below the list,
+   uncheck it to take it out. Type in the search box to show only the codes whose code or
+   description contains every word you typed; checked codes stay in the box while you search.
+   The box is saved with the row, one code per line in a single cell, in a column named
+   `Codes`. If the sheet has no such column, it is added after the last one the first time you
+   save codes.
+6. **Save row** writes the row to the file. **Save & next** also goes to the next row.
    **Undo changes** puts back what was last saved. **Previous** and **Next** don't save by
    themselves; they ask when there are unsaved changes.
 
@@ -37,12 +43,18 @@ account number, tech id, start time, stop time, MACs to add, MACs to remove, ful
 `.csv` files are not supported: Excel would damage long account numbers when saving them.
 Save the file as `.xlsx` first. Password-protected files are not supported either.
 
+## Codes (top of the script)
+
+`CodeMap` holds the codes and descriptions. Replace the placeholder entries with your own, as
+`"code", "description"` pairs. Codes can't contain a comma or semicolon.
+
 ## Settings (top of the script)
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `HeaderRow` | `1` | Row holding the column names. `0` = no header |
 | `FirstColumn` | `1` | Column of the account number (1 = A); the other six follow it |
+| `CodesHeader` | `"Codes"` | Name of the column the codes are saved in. With `HeaderRow` `0`, it is always the column after the comments |
 | `MissingColor` | `FFF4C2` | Background of an empty box |
 | `MacSeparator` | `":"` | How checked MACs are written: `":"`, `"-"` or `""` |
 | `RowsPerFileSave` | `1` | **Save & next** writes the file to disk after this many rows. Raise it (for example `10`) if saving a very large file is slow; rows not on disk yet are lost if the computer crashes |

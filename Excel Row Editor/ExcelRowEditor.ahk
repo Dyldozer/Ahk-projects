@@ -6,15 +6,29 @@
 ;  Shows one row of an Excel file at a time in edit boxes, so missing data can
 ;  be filled in and saved back to the same file. MAC addresses found in the
 ;  comments are listed with checkboxes that put them in, or take them out of,
-;  the "MACs to add" and "MACs to remove" boxes.
+;  the "MACs to add" and "MACs to remove" boxes. A searchable list of codes
+;  works the same way.
 ;  Needs Microsoft Excel installed.
 ; =============================================================================
+
+; ---------------------------- CODES ------------------------------------------
+
+; The codes in the searchable list: "code", "description". Keep the codes in
+; quotes, so leading zeros stay. A code can't contain a comma or semicolon.
+; The list shows them sorted by code.
+CodeMap := Map(                          ; PLACEHOLDER - put your own codes here
+    "CODE1", "Description of code 1",
+    "CODE2", "Description of code 2",
+    "CODE3", "Description of code 3"
+)
 
 ; ---------------------------- SETTINGS ---------------------------------------
 
 HeaderRow    := 1          ; Row holding the column names. 0 = no header row.
 FirstColumn  := 1          ; Column of the account number (1 = A). The others follow it, in
                            ; this order: tech id, start, stop, add, remove, comments.
+CodesHeader  := "Codes"    ; Name of the column the codes are saved in. If the sheet has no column
+                           ; with this name, it is added after the last one.
 MissingColor := "FFF4C2"   ; Background of an empty box
 MacSeparator := ":"        ; How checked MACs are written: ":" "-" or "" (none)
 
@@ -84,8 +98,12 @@ HasMac(text, key) {
 AddMac(text, key) {
     if HasMac(text, key)
         return text
+    return AppendLine(text, FormatMac(key))
+}
+
+AppendLine(text, line) {
     text := RTrim(text, " `t`r`n")
-    return text (text = "" ? "" : "`n") FormatMac(key)
+    return text (text = "" ? "" : "`n") line
 }
 
 ; Takes a MAC out in whatever format it is written, with the comma or the line
@@ -113,6 +131,42 @@ RemoveMac(text, key) {
     for line in out
         s .= (A_Index = 1 ? "" : "`n") line
     return s
+}
+
+; ---------------------------- CODES ------------------------------------------
+
+; The entries of a text, one per line or separated by commas or semicolons, as
+; the keys of a Map that ignores case.
+CodesIn(text) {
+    out := Map()
+    out.CaseSense := false
+    for part in StrSplit(text, ["`n", ",", ";"], " `t`r")
+        if (part != "")
+            out[part] := true
+    return out
+}
+
+; Takes a code out, with the comma or the line it leaves behind.
+RemoveCode(text, code) {
+    out := ""
+    for line in StrSplit(text, "`n", "`r") {
+        line := RegExReplace(line, "i)(?:^|[,;])\s*\Q" code "\E\s*(?=[,;]|$)", , &hits)
+        if hits {
+            line := Trim(RegExReplace(line, "^\s*[,;]\s*"))
+            if (line = "")
+                continue
+        }
+        out .= line "`n"
+    }
+    return SubStr(out, 1, -1)
+}
+
+; True when every word of the search is in the code or its description.
+CodeMatches(search, code, description) {
+    for word in StrSplit(search, " ")
+        if !InStr(code " " description, word) && word != ""
+            return false
+    return true
 }
 
 ; ---------------------------- EXCEL ------------------------------------------
@@ -150,6 +204,20 @@ LastDataRow(sheet) {
     cell := sheet.Range(sheet.Columns(FirstColumn), sheet.Columns(FirstColumn + 6))
         .Find("*", , -4123, , 1, 2)      ; xlFormulas, xlByRows, xlPrevious
     return cell ? cell.Row : 0
+}
+
+; The column named CodesHeader, or the first free one after all the data. Without
+; a header row it is always the one after the comments.
+FindCodesColumn(sheet) {
+    next := FirstColumn + 7
+    if !HeaderRow
+        return next
+    cell := sheet.Cells.Find("*", , -4123, , 2, 2)   ; xlFormulas, xlByColumns, xlPrevious
+    lastCol := cell ? cell.Column : 0
+    Loop Max(0, lastCol - next + 1)
+        if (Trim(sheet.Cells(HeaderRow, next + A_Index - 1).Text) = CodesHeader)
+            return next + A_Index - 1
+    return Max(next, lastCol + 1)
 }
 
 ; The text of a cell as Excel displays it, but long numbers with all digits.
@@ -245,7 +313,7 @@ class RowEditor {
     }
 
     Build() {
-        g := this.gui := Gui("+Resize +MinSize900x640", "Excel Row Editor")
+        g := this.gui := Gui("+Resize +MinSize1000x640", "Excel Row Editor")
         g.MarginX := 14, g.MarginY := 12
         g.SetFont("s10", "Segoe UI")
 
@@ -284,10 +352,11 @@ class RowEditor {
         start := this.AddField(508, "Start time:")
         stop := this.AddField(755, "Stop time:")
         this.add := this.AddMacPanel(14, "MACs to add:")
-        this.rem := this.AddMacPanel(508, "MACs to remove:")
+        this.rem := this.AddMacPanel(412, "MACs to remove:")
+        this.codes := this.AddCodePanel(810)
         this.add.other := this.rem, this.rem.other := this.add
 
-        ; In the order of the Excel columns.
+        ; In the order of the Excel columns. The codes are in a column of their own.
         this.fields := [
             {name: "Account number", ctl: account, kind: "id"},
             {name: "Tech ID", ctl: tech, kind: "id"},
@@ -295,9 +364,11 @@ class RowEditor {
             {name: "Stop time", ctl: stop, kind: "time"},
             {name: "MACs to add", ctl: this.add.edit, kind: "text", wrap: true},
             {name: "MACs to remove", ctl: this.rem.edit, kind: "text", wrap: true},
-            {name: "Full comments", ctl: comments, kind: "text"}
+            {name: "Full comments", ctl: comments, kind: "text"},
+            {name: "Codes", ctl: this.codes.edit, kind: "text", wrap: true}
         ]
-        for f in this.fields {
+        for i, f in this.fields {
+            f.col := FirstColumn + i - 1 ; the codes column is looked up in LoadSheet
             f.loaded := "", f.yellow := false
             f.ctl.OnEvent("Change", (*) => this.BoxChanged())
         }
@@ -325,33 +396,56 @@ class RowEditor {
     ; A multi-line edit box with the list of MACs found in the comments under it.
     AddMacPanel(x, label) {
         g := this.gui, p := {}
-        p.label := g.Add("Text", "x" x " y367 w300", label)
-        p.edit := g.Add("Edit", "x" x " y388 w475 h72 Multi WantReturn VScroll")
-        p.hint := g.Add("Text", "x" x " y467 w400", "Found in comments (check to put in the box above):")
-        p.list := g.Add("ListView", "x" x " y488 w475 h145 Checked Grid -Multi NoSortHdr"
+        p.label := g.Add("Text", "x" x " y367 w376", label)
+        p.edit := g.Add("Edit", "x" x " y388 w376 h72 Multi WantReturn VScroll")
+        p.hint := g.Add("Text", "x" x " y467 w300", "Found in comments (check to add):")
+        p.list := g.Add("ListView", "x" x " y488 w376 h145 Checked Grid -Multi NoSortHdr"
             , ["MAC address", "Text around it"])
         p.list.ModifyCol(1, 150)
         p.list.OnEvent("ItemCheck", (ctl, item, *) => this.MacChecked(p, item))
         return p
     }
 
-    ; Extra width goes to the comments and MAC panels, extra height to the MAC lists.
+    ; A search box, the list of codes and an edit box with the checked ones.
+    AddCodePanel(x) {
+        g := this.gui, p := {shown: []}
+        p.label := g.Add("Text", "x" x " y367 w300", "Codes (check to add to the box below):")
+        p.search := g.Add("Edit", "x" x " y388 w376")
+        SendMessage(0x1501, 1, StrPtr("Search code or description"), p.search)   ; EM_SETCUEBANNER
+        p.list := g.Add("ListView", "x" x " y420 w376 h133 Checked Grid -Multi NoSortHdr"
+            , ["Code", "Description"])
+        p.list.ModifyCol(1, 110)
+        p.edit := g.Add("Edit", "x" x " y561 w376 h72 Multi WantReturn VScroll")
+        p.search.OnEvent("Change", (*) => this.FilterCodes())
+        p.list.OnEvent("ItemCheck", (ctl, item, *) => this.CodeChecked(item))
+        this.codes := p
+        this.FilterCodes()
+        return p
+    }
+
+    ; Extra width goes to the comments and the three panels, extra height to the lists.
     Resize(minMax, w, h) {
         if (minMax = -1)
             return
-        half := (w - 28 - 22) // 2
+        third := (w - 28 - 44) // 3
         this.commentsCtl.Move(, , w - 28)
         this.fileText.Move(, , w - 410)
         this.sheetText.Move(w - 256), this.sheetCtl.Move(w - 208)
         this.prevBtn.Move(w - 224), this.nextBtn.Move(w - 114)
         for i, p in [this.add, this.rem] {
-            x := 14 + (i - 1) * (half + 22)
+            x := 14 + (i - 1) * (third + 22)
             p.label.Move(x)
-            p.edit.Move(x, , half)
+            p.edit.Move(x, , third)
             p.hint.Move(x)
-            p.list.Move(x, , half, h - 542)
-            p.list.ModifyCol(2, half - 175)
+            p.list.Move(x, , third, h - 542)
+            p.list.ModifyCol(2, third - 175)
         }
+        p := this.codes, x := 14 + 2 * (third + 22)
+        p.label.Move(x)
+        p.search.Move(x, , third)
+        p.list.Move(x, , third, h - 554)
+        p.list.ModifyCol(2, third - 135)
+        p.edit.Move(x, h - 126, third)
         this.statusCtl.Move(, h - 36, w - 410)
         this.undoBtn.Move(w - 382, h - 42)
         this.saveBtn.Move(w - 252, h - 42)
@@ -389,7 +483,7 @@ class RowEditor {
         catch
             this.sheetCtl.Value := 1     ; a chart sheet was active
         this.LoadSheet()
-        this.gui.Show(DllCall("IsWindowVisible", "ptr", this.gui.Hwnd) ? "" : "w1000 h687")
+        this.gui.Show(DllCall("IsWindowVisible", "ptr", this.gui.Hwnd) ? "" : "w1200 h687")
         return true
     }
 
@@ -418,9 +512,10 @@ class RowEditor {
         this.sheetName := this.sheetCtl.Text
         this.sheet := this.book.wb.Worksheets.Item(this.sheetName)
         try {
+            this.fields[8].col := FindCodesColumn(this.sheet)
             this.lastData := Max(LastDataRow(this.sheet), HeaderRow + 1)
-            for i, f in this.fields
-                f.style := ColumnStyle(this.sheet, FirstColumn + i - 1)
+            for f in this.fields
+                f.style := ColumnStyle(this.sheet, f.col)
         } catch as err {
             this.lastData := HeaderRow + 1
             this.Warn("Could not read the sheet:`n" err.Message)
@@ -455,8 +550,8 @@ class RowEditor {
     ShowRow(row) {
         try {
             texts := []
-            for i, f in this.fields
-                texts.Push(ReadCell(this.book, this.sheet.Cells(row, FirstColumn + i - 1)))
+            for f in this.fields
+                texts.Push(ReadCell(this.book, this.sheet.Cells(row, f.col)))
         } catch as err {
             this.Warn("Could not read row " row ":`n" err.Message)
             return false
@@ -517,7 +612,7 @@ class RowEditor {
         try {
             formulas := ""
             for i in changed
-                if this.sheet.Cells(this.row, FirstColumn + i - 1).HasFormula
+                if this.sheet.Cells(this.row, this.fields[i].col).HasFormula
                     formulas .= "`n" this.fields[i].name
             if (formulas != "") {
                 this.gui.Opt("+OwnDialogs")
@@ -526,7 +621,9 @@ class RowEditor {
                     return false
             }
             for i in changed {
-                f := this.fields[i], cell := this.sheet.Cells(this.row, FirstColumn + i - 1)
+                f := this.fields[i], cell := this.sheet.Cells(this.row, f.col)
+                if (i = 8 && HeaderRow && this.sheet.Cells(HeaderRow, f.col).Text = "")
+                    this.sheet.Cells(HeaderRow, f.col).Value2 := CodesHeader
                 WriteCell(cell, f.kind, f.ctl.Value, f.style)
                 f.loaded := f.ctl.Value
                 if (A_Index = 1)
@@ -552,6 +649,8 @@ class RowEditor {
         focus := this.gui.FocusedCtrl
         if (focus = this.beginCtl || focus = this.endCtl)
             return this.SetRange()
+        if (focus = this.codes.search)   ; Enter after a search must not save the row
+            return
         saved := this.row
         hadChanges := this.Changed().Length
         if !this.SaveRow(false)
@@ -593,6 +692,7 @@ class RowEditor {
             }
         }
         this.SyncChecks()
+        this.SyncCodes()
         this.Status(this.Changed().Length ? "This row has unsaved changes." : "")
     }
 
@@ -638,6 +738,46 @@ class RowEditor {
                 p.other.edit.Value := RemoveMac(p.other.edit.Value, key)
         } else
             p.edit.Value := RemoveMac(p.edit.Value, key)
+        this.BoxChanged()
+    }
+
+    ; ----- Codes list -----
+
+    ; Lists the codes that match the search box.
+    FilterCodes() {
+        was := Critical("On")
+        p := this.codes, p.shown := []
+        inBox := CodesIn(p.edit.Value)
+        p.list.Opt("-Redraw")
+        p.list.Delete()
+        for code, description in CodeMap
+            if CodeMatches(p.search.Value, code, description) {
+                p.shown.Push(String(code))
+                p.list.Add(inBox.Has(String(code)) ? "Check" : "", code, description)
+            }
+        p.list.Opt("+Redraw")
+        Critical(was)
+    }
+
+    ; Checks the codes that are in the box.
+    SyncCodes() {
+        was := Critical("On")
+        p := this.codes, inBox := CodesIn(p.edit.Value)
+        for i, code in p.shown
+            if (inBox.Has(code) != this.IsChecked(p, i))
+                p.list.Modify(i, inBox.Has(code) ? "Check" : "-Check")
+        Critical(was)
+    }
+
+    ; A code was checked or unchecked: puts it in the edit box or takes it out.
+    CodeChecked(item) {
+        p := this.codes
+        if (item < 1 || item > p.shown.Length || item > p.list.GetCount())
+            return
+        code := p.shown[item], checked := this.IsChecked(p, item)
+        if (checked = CodesIn(p.edit.Value).Has(code))
+            return
+        p.edit.Value := checked ? AppendLine(p.edit.Value, code) : RemoveCode(p.edit.Value, code)
         this.BoxChanged()
     }
 

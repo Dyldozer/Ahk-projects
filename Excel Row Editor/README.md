@@ -21,15 +21,15 @@ account number, tech id, start time, stop time, MACs to add, MACs to remove, ful
    uncheck it to take it out. Type in the search box to show only the codes whose code or
    description contains every word you typed; checked codes stay in the box while you search.
    The codes are saved with the row in column I, one per line in a single cell.
-6. **Refer to bury** (column J) and **Refer to Maint** (column K) write `Yes` when checked and
-   empty the cell when unchecked. **Additional comments** go in column L.
+6. **Refer to bury** (column J), **Refer to Maint** (column K) and **Not Done** (column M) write
+   `Yes` when checked and empty the cell when unchecked. **Additional comments** go in column L.
 7. **Save row** writes the row to the file. **Save & next** also goes to the next row.
    **Undo changes** puts back what was last saved. **Previous** and **Next** don't save by
    themselves; they ask when there are unsaved changes.
 
 ## How values are saved
 
-- If column I, J, K or L has no name in the header row, it gets one the first time something is
+- If column I, J, K, L or M has no name in the header row, it gets one the first time something is
   saved in it. A name that is already there is kept.
 - Only the boxes you changed are written. Changes are made in the original file, and there is
   no undo after saving, so keep a copy of an important file.
@@ -60,7 +60,8 @@ Save the file as `.xlsx` first. Password-protected files are not supported eithe
 | `BuryColumn` | `10` | Column of **Refer to bury** (10 = J) |
 | `MaintColumn` | `11` | Column of **Refer to Maint** (11 = K) |
 | `ExtraColumn` | `12` | Column of the additional comments (12 = L) |
-| `CheckedText` | `"Yes"` | Written for a checked **Refer to** box |
+| `NotDoneColumn` | `13` | Column of **Not Done** (13 = M) |
+| `CheckedText` | `"Yes"` | Written for a checked checkbox |
 | `MissingColor` | `FFF4C2` | Background of an empty box |
 | `MacSeparator` | `":"` | How checked MACs are written: `":"`, `"-"` or `""` |
 | `RowsPerFileSave` | `1` | **Save & next** writes the file to disk after this many rows. Raise it (for example `10`) if saving a very large file is slow; rows not on disk yet are lost if the computer crashes |

@@ -466,7 +466,15 @@ class ModernRowEditor extends RowEditor {
         #rx textarea { height: 100% !important; box-sizing: border-box; }
         .check.rx-item { display: flex; align-items: center; height: 30px; margin: 0; padding: 0 10px; }
         .rx-item:hover { background: rgba(128,128,128,.14); }
-        .rx-item .box { flex: none; }
+        /* checkboxes: a thin box and a tick, both in the accent color when checked */
+        #rx .check .box { flex: none; position: relative; box-sizing: border-box; width: 16px; height: 16px;
+            border: 1.5px solid #8a8a8a; border-radius: 3px; background: transparent; }
+        #rx .check:hover .box { border-color: #4cc2ff; }
+        #rx .check input:checked + .box { border-color: #4cc2ff; background: transparent; }
+        #rx .check input:checked + .box:before { content: ""; position: absolute; box-sizing: content-box; left: 4px; top: 0;
+            width: 4px; height: 8px; border: solid #4cc2ff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+        body.theme-light #rx .check:hover .box, body.theme-light #rx .check input:checked + .box,
+        body.theme-light #rx .check input:checked + .box:before { border-color: #0067c0; }
         .rx-name { flex: none; min-width: 72px; margin: 0 12px 0 9px; font-family: Consolas, monospace; font-size: 13px; }
         .rx-about { flex: 1 1 0%; min-width: 0; font-size: 12px; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .rx-none { padding: 10px 12px; font-size: 12px; opacity: .6; }

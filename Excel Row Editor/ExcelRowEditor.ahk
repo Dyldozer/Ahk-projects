@@ -13,13 +13,14 @@
 
 ; ---------------------------- CODES ------------------------------------------
 
-; The codes in the searchable list: "code", "description". Keep the codes in
+; The codes in the searchable list: "description", "code". Keep the codes in
 ; quotes, so leading zeros stay. A code can't contain a comma or semicolon.
-; The list shows them sorted by code.
+; Every description must be different: of two that are the same, only the last
+; one's code is kept. The list shows them sorted by description.
 CodeMap := Map(                          ; PLACEHOLDER - put your own codes here
-    "CODE1", "Description of code 1",
-    "CODE2", "Description of code 2",
-    "CODE3", "Description of code 3"
+    "Description of code 1", "CODE1",
+    "Description of code 2", "CODE2",
+    "Description of code 3", "CODE3"
 )
 
 ; ---------------------------- SETTINGS ---------------------------------------
@@ -50,9 +51,10 @@ MacRx := "(?<![0-9A-Fa-f])(?<![0-9A-Fa-f][:.-])(?:(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A
 if (A_LineFile = A_ScriptFullPath)
     Main()
 
-Main() {
+; editorClass: ExcelRowEditorModern.ahk uses its own window with the code of this file.
+Main(editorClass := RowEditor) {
     path := A_Args.Length ? A_Args[1] : PickFile()
-    editor := RowEditor()
+    editor := editorClass()
     while !(path != "" && editor.Open(path)) {
         if (path = "")
             ExitApp()
@@ -498,6 +500,11 @@ class RowEditor {
         catch
             this.sheetCtl.Value := 1     ; a chart sheet was active
         this.LoadSheet()
+        this.ShowWindow()
+        return true
+    }
+
+    ShowWindow() {
         if DllCall("IsWindowVisible", "ptr", this.gui.Hwnd)
             this.gui.Show()
         else {                           ; not higher than the screen has room for
@@ -505,7 +512,6 @@ class RowEditor {
             room := (bottom - top) * 96 // A_ScreenDPI - 40
             this.gui.Show("w1200 h" Max(640, Min(760, room)))
         }
-        return true
     }
 
     OpenOther() {
@@ -614,9 +620,7 @@ class RowEditor {
     MayLeaveRow() {
         if !this.Changed().Length
             return true
-        this.gui.Opt("+OwnDialogs")
-        answer := MsgBox("Row " this.row " has unsaved changes. Save them?", "Excel Row Editor"
-            , "YesNoCancel Icon?")
+        answer := this.Ask("Row " this.row " has unsaved changes. Save them?", "YesNoCancel Icon?")
         return answer = "No" || (answer = "Yes" && this.SaveRow(true))
     }
 
@@ -634,12 +638,9 @@ class RowEditor {
             for i in changed
                 if this.sheet.Cells(this.row, this.fields[i].col).HasFormula
                     formulas .= "`n" this.fields[i].name
-            if (formulas != "") {
-                this.gui.Opt("+OwnDialogs")
-                if (MsgBox("These cells hold a formula, which your text will replace:`n" formulas
-                    , "Excel Row Editor", "OKCancel Icon!") != "OK")
-                    return false
-            }
+            if (formulas != "" && this.Ask("These cells hold a formula, which your text will replace:`n"
+                formulas, "OKCancel Icon!") != "OK")
+                return false
             for i in changed {
                 f := this.fields[i], cell := this.sheet.Cells(this.row, f.col)
                 if (i > 7 && HeaderRow && this.sheet.Cells(HeaderRow, f.col).Text = "")
@@ -667,7 +668,7 @@ class RowEditor {
 
     SaveAndNext() {
         ; Enter in a range box sets the range instead.
-        focus := this.gui.FocusedCtrl
+        focus := this.FocusedBox()
         if (focus = this.beginCtl || focus = this.endCtl)
             return this.SetRange()
         if (focus = this.codes.search)   ; Enter after a search must not save the row
@@ -683,6 +684,8 @@ class RowEditor {
         } else if (this.ShowRow(saved + 1) && hadChanges)
             this.Status("Row " saved " saved." this.NotOnDisk())
     }
+
+    FocusedBox() => this.gui.FocusedCtrl
 
     NotOnDisk() => this.unsavedRows ? " Rows not written to disk yet: " this.unsavedRows "." : ""
 
@@ -708,13 +711,17 @@ class RowEditor {
             empty := (f.kind != "check" && Trim(f.ctl.Value, " `t`r`n") = "")
             if (empty != f.yellow) {
                 f.yellow := empty
-                f.ctl.Opt("Background" (empty ? MissingColor : "Default"))
-                f.ctl.Redraw()
+                this.MarkEmpty(f, empty)
             }
         }
         this.SyncChecks()
         this.SyncCodes()
         this.Status(this.Changed().Length ? "This row has unsaved changes." : "")
+    }
+
+    MarkEmpty(f, empty) {
+        f.ctl.Opt("Background" (empty ? MissingColor : "Default"))
+        f.ctl.Redraw()
     }
 
     ; Lists the MACs in the comments under both boxes.
@@ -771,7 +778,7 @@ class RowEditor {
         inBox := CodesIn(p.edit.Value)
         p.list.Opt("-Redraw")
         p.list.Delete()
-        for code, description in CodeMap
+        for description, code in CodeMap
             if CodeMatches(p.search.Value, code, description) {
                 p.shown.Push(String(code))
                 p.list.Add(inBox.Has(String(code)) ? "Check" : "", code, description)
@@ -806,16 +813,21 @@ class RowEditor {
 
     ; Returning true keeps the window open.
     Close() {
-        if !this.MayLeaveRow()
+        if !this.MayClose()
             return true
+        ExitApp()
+    }
+
+    MayClose() {
+        if !this.MayLeaveRow()
+            return false
         if (this.unsavedRows && !this.SaveFile()) {
-            this.gui.Opt("+OwnDialogs")
-            if (MsgBox("Close anyway and lose the changes that are not in the file?", "Excel Row Editor"
+            if (this.Ask("Close anyway and lose the changes that are not in the file?"
                 , "YesNo Icon! Default2") != "Yes")
-                return true
+                return false
             this.unsavedRows := 0
         }
-        ExitApp()
+        return true
     }
 
     CloseBook() {
@@ -830,6 +842,12 @@ class RowEditor {
 
     Status(text) {
         this.statusCtl.Value := text
+    }
+
+    ; Returns the name of the button, as MsgBox does.
+    Ask(text, options) {
+        this.gui.Opt("+OwnDialogs")
+        return MsgBox(text, "Excel Row Editor", options)
     }
 
     Warn(text) {

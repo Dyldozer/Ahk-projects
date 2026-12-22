@@ -27,6 +27,29 @@ account number, tech id, start time, stop time, MACs to add, MACs to remove, ful
    **Undo changes** puts back what was last saved. **Previous** and **Next** don't save by
    themselves; they ask when there are unsaved changes.
 
+## Modern window
+
+`ExcelRowEditorModern.ahk` is the same tool in a modern, dark or light window. It also highlights
+in the full comments what the other boxes hold, so you can see where it came from:
+
+- Every box has its own color, shown as a dot at its name. Click in a box to make its highlights
+  stand out; the comments scroll to the first one.
+- Values are found even when they are written differently: `15:26` as `3:26 pm`, a MAC address in
+  any format, a long account number with spaces or dashes.
+- A dashed line marks a MAC address that you have not added to either box.
+- A highlight means that the same text or number is there. A short tech ID or code can also turn
+  up in a place that has nothing to do with it.
+
+The window is made with [AxAHK](https://github.com/owhs/AxAHK), which is not included here:
+
+1. Download [this version of AxAHK](https://github.com/owhs/AxAHK/archive/e6daa257d331196ce9189e353934cf3c6ab2fbc3.zip)
+   (the one this was made with) and unzip it.
+2. Copy its `lib` folder into this folder, next to `ExcelRowEditorModern.ahk`.
+3. Run `ExcelRowEditorModern.ahk`. Keep `ExcelRowEditor.ahk` in the same folder: the codes and
+   settings at the top of it are used by both. `MissingColor` is not; the modern window has its own
+   colors. Set `WindowTheme` at the top of the modern script to `"dark"` or `"light"` if it should
+   not follow Windows.
+
 ## How values are saved
 
 - If column I, J, K, L or M has no name in the header row, it gets one the first time something is
@@ -48,7 +71,8 @@ Save the file as `.xlsx` first. Password-protected files are not supported eithe
 ## Codes (top of the script)
 
 `CodeMap` holds the codes and descriptions. Replace the placeholder entries with your own, as
-`"code", "description"` pairs. Codes can't contain a comma or semicolon.
+`"description", "code"` pairs. Codes can't contain a comma or semicolon. Every description must
+be different: of two that are the same, only the last one's code is kept.
 
 ## Settings (top of the script)
 

@@ -31,7 +31,8 @@ CodesColumn  := 9          ; Column of the codes (9 = I)
 BuryColumn   := 10         ; Column of "Refer to bury" (10 = J)
 MaintColumn  := 11         ; Column of "Refer to Maint" (11 = K)
 ExtraColumn  := 12         ; Column of the additional comments (12 = L)
-CheckedText  := "Yes"      ; Written for a checked "Refer to" box. Unchecked = empty cell
+NotDoneColumn := 13        ; Column of "Not Done" (13 = M)
+CheckedText  := "Yes"      ; Written for a checked checkbox. Unchecked = empty cell
 MissingColor := "FFF4C2"   ; Background of an empty box
 MacSeparator := ":"        ; How checked MACs are written: ":" "-" or "" (none)
 
@@ -340,11 +341,12 @@ class RowEditor {
 
         ; ----- The other columns -----
         account := this.AddField(14, "Account number:")
-        tech := this.AddField(190, "Tech ID:")
-        start := this.AddField(366, "Start time:")
-        stop := this.AddField(542, "Stop time:")
-        bury := g.Add("CheckBox", "x722 y328 w120 h25", "Refer to bury")
-        maint := g.Add("CheckBox", "x852 y328 w134 h25", "Refer to Maint")
+        tech := this.AddField(166, "Tech ID:")
+        start := this.AddField(318, "Start time:")
+        stop := this.AddField(470, "Stop time:")
+        bury := g.Add("CheckBox", "x628 y328 w116 h25", "Refer to bury")
+        maint := g.Add("CheckBox", "x752 y328 w124 h25", "Refer to Maint")
+        notDone := g.Add("CheckBox", "x884 y328 w102 h25", "Not Done")
         this.add := this.AddMacPanel(14, "MACs to add:")
         this.rem := this.AddMacPanel(412, "MACs to remove:")
         this.extraLabel := g.Add("Text", "xm y629 w300", "Additional comments:")
@@ -370,7 +372,8 @@ class RowEditor {
             {name: "Codes", ctl: this.codes.edit, kind: "text", wrap: true, col: CodesColumn},
             {name: "Refer to bury", ctl: bury, kind: "check", col: BuryColumn},
             {name: "Refer to Maint", ctl: maint, kind: "check", col: MaintColumn},
-            {name: "Additional comments", ctl: this.extraCtl, kind: "text", col: ExtraColumn}
+            {name: "Additional comments", ctl: this.extraCtl, kind: "text", col: ExtraColumn},
+            {name: "Not Done", ctl: notDone, kind: "check", col: NotDoneColumn}
         ]
         for i, f in this.fields {
             if (i <= 7)
@@ -396,7 +399,7 @@ class RowEditor {
     ; A label with a one-line edit box under it.
     AddField(x, label) {
         this.gui.Add("Text", "x" x " y307", label)
-        return this.gui.Add("Edit", "x" x " y328 w160")
+        return this.gui.Add("Edit", "x" x " y328 w140")
     }
 
     ; A multi-line edit box with the list of MACs found in the comments under it.

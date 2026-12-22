@@ -27,8 +27,11 @@ CodeMap := Map(                          ; PLACEHOLDER - put your own codes here
 HeaderRow    := 1          ; Row holding the column names. 0 = no header row.
 FirstColumn  := 1          ; Column of the account number (1 = A). The others follow it, in
                            ; this order: tech id, start, stop, add, remove, comments.
-CodesHeader  := "Codes"    ; Name of the column the codes are saved in. If the sheet has no column
-                           ; with this name, it is added after the last one.
+CodesColumn  := 9          ; Column of the codes (9 = I)
+BuryColumn   := 10         ; Column of "Refer to bury" (10 = J)
+MaintColumn  := 11         ; Column of "Refer to Maint" (11 = K)
+ExtraColumn  := 12         ; Column of the additional comments (12 = L)
+CheckedText  := "Yes"      ; Written for a checked "Refer to" box. Unchecked = empty cell
 MissingColor := "FFF4C2"   ; Background of an empty box
 MacSeparator := ":"        ; How checked MACs are written: ":" "-" or "" (none)
 
@@ -206,19 +209,8 @@ LastDataRow(sheet) {
     return cell ? cell.Row : 0
 }
 
-; The column named CodesHeader, or the first free one after all the data. Without
-; a header row it is always the one after the comments.
-FindCodesColumn(sheet) {
-    next := FirstColumn + 7
-    if !HeaderRow
-        return next
-    cell := sheet.Cells.Find("*", , -4123, , 2, 2)   ; xlFormulas, xlByColumns, xlPrevious
-    lastCol := cell ? cell.Column : 0
-    Loop Max(0, lastCol - next + 1)
-        if (Trim(sheet.Cells(HeaderRow, next + A_Index - 1).Text) = CodesHeader)
-            return next + A_Index - 1
-    return Max(next, lastCol + 1)
-}
+; Whether the text of a cell means that its checkbox is checked.
+IsYes(text) => !RegExMatch(Trim(text), "i)^(|no?|false|0)$")
 
 ; The text of a cell as Excel displays it, but long numbers with all digits.
 ReadCell(book, cell) {
@@ -254,7 +246,7 @@ ColumnStyle(sheet, col) {
 
 IsTimeFormat(fmt) => InStr(fmt, "h") > 0
 
-; Writes one box to its cell. kind: "id", "time" or "text".
+; Writes one box to its cell. kind: "id", "time", "text" or "check".
 WriteCell(cell, kind, text, style) {
     if (StrLen(text) > 32767)
         throw Error("The text is longer than the 32,767 characters an Excel cell can hold.")
@@ -348,15 +340,25 @@ class RowEditor {
 
         ; ----- The other columns -----
         account := this.AddField(14, "Account number:")
-        tech := this.AddField(261, "Tech ID:")
-        start := this.AddField(508, "Start time:")
-        stop := this.AddField(755, "Stop time:")
+        tech := this.AddField(190, "Tech ID:")
+        start := this.AddField(366, "Start time:")
+        stop := this.AddField(542, "Stop time:")
+        bury := g.Add("CheckBox", "x722 y328 w120 h25", "Refer to bury")
+        maint := g.Add("CheckBox", "x852 y328 w134 h25", "Refer to Maint")
         this.add := this.AddMacPanel(14, "MACs to add:")
         this.rem := this.AddMacPanel(412, "MACs to remove:")
+        this.extraLabel := g.Add("Text", "xm y629 w300", "Additional comments:")
+        this.extraCtl := g.Add("Edit", "xm y650 w774 h56 Multi WantReturn VScroll")
         this.codes := this.AddCodePanel(810)
+        this.lower := []                 ; everything under the comments, for Resize
+        for ctl in g {
+            ctl.GetPos(, &y)
+            if (y > 300)
+                this.lower.Push({ctl: ctl, y: y})
+        }
         this.add.other := this.rem, this.rem.other := this.add
 
-        ; In the order of the Excel columns. The codes are in a column of their own.
+        ; The first seven are in the order of the Excel columns.
         this.fields := [
             {name: "Account number", ctl: account, kind: "id"},
             {name: "Tech ID", ctl: tech, kind: "id"},
@@ -365,12 +367,16 @@ class RowEditor {
             {name: "MACs to add", ctl: this.add.edit, kind: "text", wrap: true},
             {name: "MACs to remove", ctl: this.rem.edit, kind: "text", wrap: true},
             {name: "Full comments", ctl: comments, kind: "text"},
-            {name: "Codes", ctl: this.codes.edit, kind: "text", wrap: true}
+            {name: "Codes", ctl: this.codes.edit, kind: "text", wrap: true, col: CodesColumn},
+            {name: "Refer to bury", ctl: bury, kind: "check", col: BuryColumn},
+            {name: "Refer to Maint", ctl: maint, kind: "check", col: MaintColumn},
+            {name: "Additional comments", ctl: this.extraCtl, kind: "text", col: ExtraColumn}
         ]
         for i, f in this.fields {
-            f.col := FirstColumn + i - 1 ; the codes column is looked up in LoadSheet
+            if (i <= 7)
+                f.col := FirstColumn + i - 1
             f.loaded := "", f.yellow := false
-            f.ctl.OnEvent("Change", (*) => this.BoxChanged())
+            f.ctl.OnEvent(f.kind = "check" ? "Click" : "Change", (*) => this.BoxChanged())
         }
         comments.OnEvent("Change", (*) => SetTimer(this.refreshLater, -300))   ; wait for a pause
 
@@ -390,7 +396,7 @@ class RowEditor {
     ; A label with a one-line edit box under it.
     AddField(x, label) {
         this.gui.Add("Text", "x" x " y307", label)
-        return this.gui.Add("Edit", "x" x " y328 w231")
+        return this.gui.Add("Edit", "x" x " y328 w160")
     }
 
     ; A multi-line edit box with the list of MACs found in the comments under it.
@@ -423,12 +429,16 @@ class RowEditor {
         return p
     }
 
-    ; Extra width goes to the comments and the three panels, extra height to the lists.
+    ; Extra width goes to the comments and the panels, extra height to the lists. In a low
+    ; window the comments get up to 50 lower, and what is under them moves up.
     Resize(minMax, w, h) {
         if (minMax = -1)
             return
         third := (w - 28 - 44) // 3
-        this.commentsCtl.Move(, , w - 28)
+        up := Max(0, Min(50, 760 - h))
+        this.commentsCtl.Move(, , w - 28, 180 - up)
+        for c in this.lower
+            c.ctl.Move(, c.y - up)
         this.fileText.Move(, , w - 410)
         this.sheetText.Move(w - 256), this.sheetCtl.Move(w - 208)
         this.prevBtn.Move(w - 224), this.nextBtn.Move(w - 114)
@@ -437,13 +447,15 @@ class RowEditor {
             p.label.Move(x)
             p.edit.Move(x, , third)
             p.hint.Move(x)
-            p.list.Move(x, , third, h - 542)
+            p.list.Move(x, , third, h + up - 626)
             p.list.ModifyCol(2, third - 175)
         }
+        this.extraLabel.Move(, h - 131)
+        this.extraCtl.Move(, h - 110, 2 * third + 22)
         p := this.codes, x := 14 + 2 * (third + 22)
         p.label.Move(x)
         p.search.Move(x, , third)
-        p.list.Move(x, , third, h - 554)
+        p.list.Move(x, , third, h + up - 554)
         p.list.ModifyCol(2, third - 135)
         p.edit.Move(x, h - 126, third)
         this.statusCtl.Move(, h - 36, w - 410)
@@ -483,7 +495,13 @@ class RowEditor {
         catch
             this.sheetCtl.Value := 1     ; a chart sheet was active
         this.LoadSheet()
-        this.gui.Show(DllCall("IsWindowVisible", "ptr", this.gui.Hwnd) ? "" : "w1200 h687")
+        if DllCall("IsWindowVisible", "ptr", this.gui.Hwnd)
+            this.gui.Show()
+        else {                           ; not higher than the screen has room for
+            MonitorGetWorkArea(, , &top, , &bottom)
+            room := (bottom - top) * 96 // A_ScreenDPI - 40
+            this.gui.Show("w1200 h" Max(640, Min(760, room)))
+        }
         return true
     }
 
@@ -512,7 +530,6 @@ class RowEditor {
         this.sheetName := this.sheetCtl.Text
         this.sheet := this.book.wb.Worksheets.Item(this.sheetName)
         try {
-            this.fields[8].col := FindCodesColumn(this.sheet)
             this.lastData := Max(LastDataRow(this.sheet), HeaderRow + 1)
             for f in this.fields
                 f.style := ColumnStyle(this.sheet, f.col)
@@ -559,7 +576,7 @@ class RowEditor {
         SetTimer(this.refreshLater, 0)
         this.row := row
         for i, f in this.fields {
-            f.ctl.Value := texts[i]
+            f.ctl.Value := (f.kind = "check") ? IsYes(texts[i]) : texts[i]
             f.loaded := f.ctl.Value      ; as the box gives it back, to compare with later
         }
         this.ShowPosition()
@@ -622,9 +639,10 @@ class RowEditor {
             }
             for i in changed {
                 f := this.fields[i], cell := this.sheet.Cells(this.row, f.col)
-                if (i = 8 && HeaderRow && this.sheet.Cells(HeaderRow, f.col).Text = "")
-                    this.sheet.Cells(HeaderRow, f.col).Value2 := CodesHeader
-                WriteCell(cell, f.kind, f.ctl.Value, f.style)
+                if (i > 7 && HeaderRow && this.sheet.Cells(HeaderRow, f.col).Text = "")
+                    this.sheet.Cells(HeaderRow, f.col).Value2 := f.name
+                text := (f.kind != "check") ? f.ctl.Value : f.ctl.Value ? CheckedText : ""
+                WriteCell(cell, f.kind, text, f.style)
                 f.loaded := f.ctl.Value
                 if (A_Index = 1)
                     this.unsavedRows++
@@ -684,7 +702,7 @@ class RowEditor {
     ; Colors the empty boxes, checks the MACs that are in the boxes, sets the status.
     BoxChanged() {
         for f in this.fields {
-            empty := (Trim(f.ctl.Value, " `t`r`n") = "")
+            empty := (f.kind != "check" && Trim(f.ctl.Value, " `t`r`n") = "")
             if (empty != f.yellow) {
                 f.yellow := empty
                 f.ctl.Opt("Background" (empty ? MissingColor : "Default"))

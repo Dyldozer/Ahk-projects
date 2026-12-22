@@ -20,15 +20,17 @@ account number, tech id, start time, stop time, MACs to add, MACs to remove, ful
 5. The **Codes** list works the same way: check a code to put it in the box below the list,
    uncheck it to take it out. Type in the search box to show only the codes whose code or
    description contains every word you typed; checked codes stay in the box while you search.
-   The box is saved with the row, one code per line in a single cell, in a column named
-   `Codes`. If the sheet has no such column, it is added after the last one the first time you
-   save codes.
-6. **Save row** writes the row to the file. **Save & next** also goes to the next row.
+   The codes are saved with the row in column I, one per line in a single cell.
+6. **Refer to bury** (column J) and **Refer to Maint** (column K) write `Yes` when checked and
+   empty the cell when unchecked. **Additional comments** go in column L.
+7. **Save row** writes the row to the file. **Save & next** also goes to the next row.
    **Undo changes** puts back what was last saved. **Previous** and **Next** don't save by
    themselves; they ask when there are unsaved changes.
 
 ## How values are saved
 
+- If column I, J, K or L has no name in the header row, it gets one the first time something is
+  saved in it. A name that is already there is kept.
 - Only the boxes you changed are written. Changes are made in the original file, and there is
   no undo after saving, so keep a copy of an important file.
 - MACs are found as `02:5E:10:AF:33:C8`, `02-5E-10-AF-33-C8`, `025E.10AF.33C8` and
@@ -54,7 +56,11 @@ Save the file as `.xlsx` first. Password-protected files are not supported eithe
 |---|---|---|
 | `HeaderRow` | `1` | Row holding the column names. `0` = no header |
 | `FirstColumn` | `1` | Column of the account number (1 = A); the other six follow it |
-| `CodesHeader` | `"Codes"` | Name of the column the codes are saved in. With `HeaderRow` `0`, it is always the column after the comments |
+| `CodesColumn` | `9` | Column of the codes (9 = I) |
+| `BuryColumn` | `10` | Column of **Refer to bury** (10 = J) |
+| `MaintColumn` | `11` | Column of **Refer to Maint** (11 = K) |
+| `ExtraColumn` | `12` | Column of the additional comments (12 = L) |
+| `CheckedText` | `"Yes"` | Written for a checked **Refer to** box |
 | `MissingColor` | `FFF4C2` | Background of an empty box |
 | `MacSeparator` | `":"` | How checked MACs are written: `":"`, `"-"` or `""` |
 | `RowsPerFileSave` | `1` | **Save & next** writes the file to disk after this many rows. Raise it (for example `10`) if saving a very large file is slow; rows not on disk yet are lost if the computer crashes |

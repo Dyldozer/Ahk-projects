@@ -71,7 +71,8 @@ Save the file as `.xlsx` first. Password-protected files are not supported eithe
 ## Codes (top of the script)
 
 `CodeMap` holds the codes and descriptions. Replace the placeholder entries with your own, as
-`"code", "description"` pairs. Codes can't contain a comma or semicolon.
+`"description", "code"` pairs. Codes can't contain a comma or semicolon. Every description must
+be different: of two that are the same, only the last one's code is kept.
 
 ## Settings (top of the script)
 

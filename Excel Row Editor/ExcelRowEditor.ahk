@@ -13,13 +13,14 @@
 
 ; ---------------------------- CODES ------------------------------------------
 
-; The codes in the searchable list: "code", "description". Keep the codes in
+; The codes in the searchable list: "description", "code". Keep the codes in
 ; quotes, so leading zeros stay. A code can't contain a comma or semicolon.
-; The list shows them sorted by code.
+; Every description must be different: of two that are the same, only the last
+; one's code is kept. The list shows them sorted by description.
 CodeMap := Map(                          ; PLACEHOLDER - put your own codes here
-    "CODE1", "Description of code 1",
-    "CODE2", "Description of code 2",
-    "CODE3", "Description of code 3"
+    "Description of code 1", "CODE1",
+    "Description of code 2", "CODE2",
+    "Description of code 3", "CODE3"
 )
 
 ; ---------------------------- SETTINGS ---------------------------------------
@@ -777,7 +778,7 @@ class RowEditor {
         inBox := CodesIn(p.edit.Value)
         p.list.Opt("-Redraw")
         p.list.Delete()
-        for code, description in CodeMap
+        for description, code in CodeMap
             if CodeMatches(p.search.Value, code, description) {
                 p.shown.Push(String(code))
                 p.list.Add(inBox.Has(String(code)) ? "Check" : "", code, description)

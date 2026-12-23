@@ -14,3 +14,6 @@
   library of identical functions plus one tagged difference file per source, with an HTML report.
 - [MacAddressFinder](MacAddressFinder/README.md): search a column of an Excel file for MAC
   addresses and list the row number of every row that contains one.
+- [UIA Function Builder](UIA%20Function%20Builder/README.md): build functions that click, fill in and
+  read other programs through UI Automation, step by step with a Try it now button, and export them
+  for use in your other scripts.

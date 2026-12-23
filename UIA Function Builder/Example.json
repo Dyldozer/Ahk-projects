@@ -1,0 +1,533 @@
+﻿{
+  "exported": "",
+  "format": "uia-function-builder",
+  "functions": [
+    {
+      "name": "NotepadLine",
+      "note": "Writes a line in Notepad and reads the whole text back.",
+      "params": [
+        {
+          "name": "line",
+          "value": "Hello from the builder"
+        }
+      ],
+      "ret": "text",
+      "steps": [
+        {
+          "act": "start",
+          "args": {
+            "cmd": "notepad.exe",
+            "match": "contains",
+            "title": "ahk_exe notepad.exe"
+          },
+          "fail": "stop",
+          "note": "",
+          "on": 1,
+          "out": "win",
+          "sel": {
+            "any": 0,
+            "f": {},
+            "index": 1,
+            "kind": "self",
+            "last": 0,
+            "rows": [],
+            "scope": "Descendants"
+          },
+          "start": "",
+          "wait": 15000
+        },
+        {
+          "act": "waitState",
+          "args": {
+            "state": "enabled",
+            "wanted": "yes"
+          },
+          "fail": "stop",
+          "note": "",
+          "on": 1,
+          "out": "",
+          "sel": {
+            "any": 0,
+            "f": {
+              "cond": "[{Type:\"Document\"}, {Type:\"Edit\"}]"
+            },
+            "index": 1,
+            "kind": "cond",
+            "last": 0,
+            "rows": [],
+            "scope": "Descendants"
+          },
+          "start": "win",
+          "wait": "10000"
+        },
+        {
+          "act": "addText",
+          "args": {
+            "text": "{line}`n"
+          },
+          "fail": "stop",
+          "note": "",
+          "on": 1,
+          "out": "",
+          "sel": {
+            "any": 0,
+            "f": {
+              "cond": "[{Type:\"Document\"}, {Type:\"Edit\"}]"
+            },
+            "index": 1,
+            "kind": "cond",
+            "last": 0,
+            "rows": [],
+            "scope": "Descendants"
+          },
+          "start": "win",
+          "wait": 5000
+        },
+        {
+          "act": "getText",
+          "args": {},
+          "fail": "stop",
+          "note": "",
+          "on": 1,
+          "out": "text",
+          "sel": {
+            "any": 0,
+            "f": {
+              "cond": "[{Type:\"Document\"}, {Type:\"Edit\"}]"
+            },
+            "index": 1,
+            "kind": "cond",
+            "last": 0,
+            "rows": [],
+            "scope": "Descendants"
+          },
+          "start": "win",
+          "wait": 5000
+        }
+      ]
+    },
+    {
+      "name": "GetCustomer",
+      "note": "Looks up an account and returns its name, balance and devices.",
+      "params": [
+        {
+          "name": "account",
+          "value": "12345678"
+        }
+      ],
+      "ret": "name, balance, devices",
+      "steps": [
+        {
+          "act": "window",
+          "args": {
+            "match": "contains",
+            "title": "Customer Care ahk_exe care.exe"
+          },
+          "fail": "stop",
+          "note": "Change this to the title of your program",
+          "on": 1,
+          "out": "win",
+          "sel": {
+            "any": 0,
+            "f": {},
+            "index": 1,
+            "kind": "self",
+            "last": 0,
+            "rows": [],
+            "scope": "Descendants"
+          },
+          "start": "",
+          "wait": 5000
+        },
+        {
+          "act": "setText",
+          "args": {
+            "how": "auto",
+            "text": "{account}"
+          },
+          "fail": "stop",
+          "note": "",
+          "on": 1,
+          "out": "",
+          "sel": {
+            "any": 0,
+            "f": {},
+            "index": 1,
+            "kind": "props",
+            "last": 0,
+            "rows": [
+              {
+                "cs": 1,
+                "op": "is",
+                "p": "Type",
+                "v": "Edit"
+              },
+              {
+                "cs": 1,
+                "op": "is",
+                "p": "AutomationId",
+                "v": "txtAccount"
+              }
+            ],
+            "scope": "Descendants"
+          },
+          "start": "win",
+          "wait": 5000
+        },
+        {
+          "act": "click",
+          "args": {
+            "how": "auto"
+          },
+          "fail": "stop",
+          "note": "",
+          "on": 1,
+          "out": "",
+          "sel": {
+            "any": 0,
+            "f": {},
+            "index": 1,
+            "kind": "props",
+            "last": 0,
+            "rows": [
+              {
+                "cs": 1,
+                "op": "is",
+                "p": "Type",
+                "v": "Button"
+              },
+              {
+                "cs": 1,
+                "op": "is",
+                "p": "Name",
+                "v": "Search"
+              }
+            ],
+            "scope": "Descendants"
+          },
+          "start": "win",
+          "wait": 5000
+        },
+        {
+          "act": "waitGone",
+          "args": {},
+          "fail": "stop",
+          "note": "Wait for the search to finish",
+          "on": 1,
+          "out": "",
+          "sel": {
+            "any": 0,
+            "f": {},
+            "index": 1,
+            "kind": "props",
+            "last": 0,
+            "rows": [
+              {
+                "cs": 1,
+                "op": "starts with",
+                "p": "Name",
+                "v": "Loading"
+              }
+            ],
+            "scope": "Descendants"
+          },
+          "start": "win",
+          "wait": 30000
+        },
+        {
+          "act": "ifExists",
+          "args": {
+            "neg": "it is so"
+          },
+          "fail": "stop",
+          "note": "",
+          "on": 1,
+          "out": "",
+          "sel": {
+            "any": 0,
+            "f": {},
+            "index": 1,
+            "kind": "props",
+            "last": 0,
+            "rows": [
+              {
+                "cs": 1,
+                "op": "is",
+                "p": "Type",
+                "v": "Text"
+              },
+              {
+                "cs": 1,
+                "op": "contains",
+                "p": "Name",
+                "v": "not found"
+              }
+            ],
+            "scope": "Descendants"
+          },
+          "start": "win",
+          "wait": "500"
+        },
+        {
+          "act": "return",
+          "args": {
+            "value": "No such account"
+          },
+          "fail": "stop",
+          "note": "",
+          "on": 1,
+          "out": "",
+          "sel": {
+            "any": 0,
+            "f": {},
+            "index": 1,
+            "kind": "self",
+            "last": 0,
+            "rows": [],
+            "scope": "Descendants"
+          },
+          "start": "",
+          "wait": ""
+        },
+        {
+          "act": "end",
+          "args": {},
+          "fail": "stop",
+          "note": "",
+          "on": 1,
+          "out": "",
+          "sel": {
+            "any": 0,
+            "f": {},
+            "index": 1,
+            "kind": "self",
+            "last": 0,
+            "rows": [],
+            "scope": "Descendants"
+          },
+          "start": "",
+          "wait": ""
+        },
+        {
+          "act": "waitExist",
+          "args": {},
+          "fail": "stop",
+          "note": "",
+          "on": 1,
+          "out": "grid",
+          "sel": {
+            "any": 0,
+            "f": {},
+            "index": 1,
+            "kind": "props",
+            "last": 0,
+            "rows": [
+              {
+                "cs": 1,
+                "op": "is",
+                "p": "Type",
+                "v": "DataGrid"
+              }
+            ],
+            "scope": "Descendants"
+          },
+          "start": "win",
+          "wait": 30000
+        },
+        {
+          "act": "getText",
+          "args": {},
+          "fail": "stop",
+          "note": "",
+          "on": 1,
+          "out": "name",
+          "sel": {
+            "any": 0,
+            "f": {
+              "cond": "{Type:\"Edit\"}",
+              "label": "{Name:\"Name:\"}",
+              "side": "right"
+            },
+            "index": 1,
+            "kind": "near",
+            "last": 0,
+            "rows": [],
+            "scope": "Descendants"
+          },
+          "start": "win",
+          "wait": 5000
+        },
+        {
+          "act": "getText",
+          "args": {},
+          "fail": "stop",
+          "note": "",
+          "on": 1,
+          "out": "balance",
+          "sel": {
+            "any": 0,
+            "f": {
+              "cond": "{Type:\"Edit\"}",
+              "label": "{Name:\"Balance:\"}",
+              "side": "right"
+            },
+            "index": 1,
+            "kind": "near",
+            "last": 0,
+            "rows": [],
+            "scope": "Descendants"
+          },
+          "start": "win",
+          "wait": 5000
+        },
+        {
+          "act": "number",
+          "args": {
+            "text": "{balance}"
+          },
+          "fail": "stop",
+          "note": "",
+          "on": 1,
+          "out": "balance",
+          "sel": {
+            "any": 0,
+            "f": {},
+            "index": 1,
+            "kind": "self",
+            "last": 0,
+            "rows": [],
+            "scope": "Descendants"
+          },
+          "start": "",
+          "wait": ""
+        },
+        {
+          "act": "getTable",
+          "args": {
+            "as": "records"
+          },
+          "fail": "stop",
+          "note": "",
+          "on": 1,
+          "out": "rows",
+          "sel": {
+            "any": 0,
+            "f": {},
+            "index": 1,
+            "kind": "self",
+            "last": 0,
+            "rows": [],
+            "scope": "Descendants"
+          },
+          "start": "grid",
+          "wait": 5000
+        },
+        {
+          "act": "forList",
+          "args": {
+            "list": "{rows}"
+          },
+          "fail": "stop",
+          "note": "",
+          "on": 1,
+          "out": "row",
+          "sel": {
+            "any": 0,
+            "f": {},
+            "index": 1,
+            "kind": "self",
+            "last": 0,
+            "rows": [],
+            "scope": "Descendants"
+          },
+          "start": "",
+          "wait": ""
+        },
+        {
+          "act": "ifValue",
+          "args": {
+            "a": "{row[Status]}",
+            "b": "Active",
+            "op": "equals"
+          },
+          "fail": "stop",
+          "note": "",
+          "on": 1,
+          "out": "",
+          "sel": {
+            "any": 0,
+            "f": {},
+            "index": 1,
+            "kind": "self",
+            "last": 0,
+            "rows": [],
+            "scope": "Descendants"
+          },
+          "start": "",
+          "wait": ""
+        },
+        {
+          "act": "addTo",
+          "args": {
+            "self": "",
+            "value": "{row[Mac Address]}"
+          },
+          "fail": "stop",
+          "note": "",
+          "on": 1,
+          "out": "devices",
+          "sel": {
+            "any": 0,
+            "f": {},
+            "index": 1,
+            "kind": "self",
+            "last": 0,
+            "rows": [],
+            "scope": "Descendants"
+          },
+          "start": "",
+          "wait": ""
+        },
+        {
+          "act": "end",
+          "args": {},
+          "fail": "stop",
+          "note": "",
+          "on": 1,
+          "out": "",
+          "sel": {
+            "any": 0,
+            "f": {},
+            "index": 1,
+            "kind": "self",
+            "last": 0,
+            "rows": [],
+            "scope": "Descendants"
+          },
+          "start": "",
+          "wait": ""
+        },
+        {
+          "act": "end",
+          "args": {},
+          "fail": "stop",
+          "note": "",
+          "on": 1,
+          "out": "",
+          "sel": {
+            "any": 0,
+            "f": {},
+            "index": 1,
+            "kind": "self",
+            "last": 0,
+            "rows": [],
+            "scope": "Descendants"
+          },
+          "start": "",
+          "wait": ""
+        }
+      ]
+    }
+  ],
+  "version": 1
+}

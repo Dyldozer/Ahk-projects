@@ -15,7 +15,7 @@ class StepEditor {
     __New(app, step, index, isNew) {
         this.app := app, this.step := CloneDeep(step), this.index := index, this.isNew := isNew
         this.before := []                 ; "Attach to a window" steps a pick needed
-        this.quiet := false, this.ways := []
+        this.quiet := false, this.ways := [], this.others := Map(), this.aim := ""
         this.Build()
         this.FillTree("")
         this.Load()
@@ -42,10 +42,12 @@ class StepEditor {
         this.args := this.Pool(g, 285, 68, 4)
 
         this.box := g.AddGroupBox("x285 y206 w605 h272", "Element")
-        this.startLabel := g.AddText("x297 y230 w60", "Search in")
-        this.start := g.AddComboBox("x360 y226 w150")
-        this.byLabel := g.AddText("x522 y230 w50", "Find by")
-        this.by := g.AddDropDownList("x574 y226 w304", this.Labels(Catalog.Selectors))
+        this.target := g.AddDropDownList("x297 y226 w100")
+        this.target.OnEvent("Change", (*) => this.TargetChosen())
+        this.startLabel := g.AddText("x407 y230 w55", "Search in")
+        this.start := g.AddComboBox("x464 y226 w120")
+        this.byLabel := g.AddText("x596 y230 w45", "Find by")
+        this.by := g.AddDropDownList("x642 y226 w236")
         this.by.OnEvent("Change", (*) => this.ByChosen())
         this.BuildProps(g)
         this.fields := this.Pool(g, 297, 258, 3)
@@ -60,7 +62,7 @@ class StepEditor {
         this.show := g.AddButton("x565 y444 w60 h26", "Show")
         this.way := g.AddDropDownList("x629 y445 w250")
         this.pickBtn.OnEvent("Click", (*) => this.Pick())
-        this.look.OnEvent("Click", (*) => this.OpenTree())
+        this.look.OnEvent("Click", (*) => this.aim = "window" ? this.WindowMenu() : this.OpenTree())
         this.show.OnEvent("Click", (*) => this.ShowMatches())
         this.way.OnEvent("Change", (*) => this.WayChosen())
 
@@ -158,13 +160,6 @@ class StepEditor {
         this.propCtls := [this.rowsList, this.rowProp, this.rowOp, this.rowValue, this.rowCase, this.rowAdd, this.rowDel, this.any]
     }
 
-    Labels(list) {
-        out := []
-        for item in list
-            out.Push(item.label)
-        return out
-    }
-
     PropList() {
         list := Catalog.PropNames()
         list.InsertAt(1, "Text")
@@ -215,10 +210,14 @@ class StepEditor {
         for k, v in new.args.OwnProps()              ; keep what both have
             if (old.args.HasOwnProp(k) && this.SameKind(old.act, new.act, k))
                 new.args.%k% := old.args.%k%
-        if (Catalog.Get(old.act).t = 1 && Catalog.Get(new.act).t = 1 && (old.sel.kind != "self" || !this.isNew))
+        e := Catalog.Get(new.act)
+        if (Catalog.Get(old.act).t = 1 && e.t = 1 && (old.sel.kind != "self" || !this.isNew) && (e.aim = "both" || e.aim = this.aim))
             new.sel := old.sel
-        if (Catalog.Get(old.act).t != Catalog.Get(new.act).t)
-            new.start := this.app.DefaultStart(this.index, Catalog.Get(new.act).t)
+        if (Catalog.Get(old.act).t != e.t || (e.aim = "window" && !this.IsWindow(new.start)))
+            new.start := this.app.DefaultStart(this.index, e.t)
+        if (e.aim = "window" && new.sel.kind = "self" && new.start = "")
+            new.sel := NewSelector("window")
+        this.ways := [], this.others := Map()
         new.note := old.note, new.fail := old.fail
         if (new.out != "" && Catalog.Get(new.act).kind != "for" && !(Catalog.Get(new.act).args.Length && Catalog.Get(new.act).args[1].type = "self"))
             new.out := this.app.FreeName(new.out)
@@ -245,9 +244,8 @@ class StepEditor {
         this.title.Text := e.label, this.help.Text := e.help
         this.ShowPool(this.args, e.args, s.args, 134)
         this.start.Delete(), this.start.Add(this.app.VarNames(this.index, true)), this.start.Text := s.start
-        for i, sel in Catalog.Selectors
-            if (sel.id = s.sel.kind)
-                this.by.Value := i
+        this.aim := e.t = 1 ? AimOf(s, this.WithBefore()) : Catalog.HasTitle(e) ? "window" : ""
+        this.FillTargets()
         this.matchNo.Value := s.sel.index, this.last.Value := s.sel.last, this.matchNo.Enabled := !s.sel.last
         for i, scope in StepEditor.Scopes
             if (scope = s.sel.scope)
@@ -280,14 +278,20 @@ class StepEditor {
     ; Shows the parts of the "Element" box that this step and way to find need.
     ShowTarget() {
         e := Catalog.Get(this.step.act), kind := this.step.sel.kind, s := Catalog.Selector(kind)
-        element := e.t = 1, props := element && kind = "props"
-        this.box.Visible := e.t > 0, this.box.Text := e.t = 2 ? "Browser" : "Element"
+        element := e.t = 1, props := element && kind = "props", titled := !e.t && this.aim = "window"
+        this.box.Visible := e.t > 0 || titled, this.box.Text := e.t = 2 ? "Browser" : titled ? "Window" : "Target"
         needStart := e.t && !(element && s.HasOwnProp("noStart"))
         this.startLabel.Visible := this.start.Visible := needStart
-        this.startLabel.Text := e.t = 2 ? "Browser" : "Search in"
-        for ctl in [this.byLabel, this.by, this.pickBtn, this.look, this.show]
+        this.startLabel.Text := e.t = 2 ? "Browser" : this.aim = "window" ? "Window" : "Search in"
+        for ctl in [this.target, this.byLabel, this.by]
             ctl.Visible := element
-        this.way.Visible := element && this.ways.Length > 0
+        for ctl in [this.pickBtn, this.look, this.show]
+            ctl.Visible := element || titled
+        this.way.Visible := (element || titled) && this.ways.Length > 0
+        this.look.Text := this.aim = "window" ? "Open windows..." : "Look in the tree..."
+        y := this.aim != "window" ? 444 : titled ? 230 : kind = "window" ? 330 : 264
+        for ctl in [this.pickBtn, this.look, this.show, this.way]
+            ctl.Move(, ctl = this.way ? y + 1 : y)
         for ctl in this.propCtls
             ctl.Visible := props
         numbered := element && s.by = "Props"
@@ -298,6 +302,7 @@ class StepEditor {
             for f in s.fields
                 specs.Push(Catalog.Field(f))
         this.ShowPool(this.fields, specs, this.step.sel.f, 150)
+        WinRedraw(this.gui)                  ; what was hidden can leave marks on what was moved
     }
 
     Read() {
@@ -323,12 +328,62 @@ class StepEditor {
 
     ByChosen() {
         this.ReadSelector()
-        old := this.step.sel, new := NewSelector(Catalog.Selectors[this.by.Value].id)
+        old := this.step.sel, new := NewSelector(this.byIds[this.by.Value])
         new.rows := old.rows, new.any := old.any, new.index := old.index, new.scope := old.scope, new.last := old.last
         if (new.kind = "cond" && old.kind = "props" && old.rows.Length)      ; go on with it as text
             try new.f.cond := Cond.Code(Cond.FromRows(old.rows, old.any), Map())
         this.step.sel := new
         this.ShowTarget()
+    }
+
+    ; ---- an element or a window
+
+    ; Which of the two this step can work on, and the ways to find that.
+    FillTargets() {
+        e := Catalog.Get(this.step.act), this.aims := e.aim = "both" ? ["element", "window"] : [e.aim]
+        if (e.t = 1 && this.aim != e.aim && e.aim != "both")      ; from a project made before there was a choice
+            this.aims.Push(this.aim)
+        this.target.Delete()
+        for aim in this.aims {
+            this.target.Add([aim = "window" ? "A window" : "An element"])
+            if (aim = this.aim)
+                this.target.Value := A_Index
+        }
+        this.target.Enabled := this.aims.Length > 1
+        this.FillBy()
+    }
+
+    FillBy() {
+        this.by.Delete(), this.byIds := []
+        for sel in Catalog.Selectors {
+            if (this.aim = "window" ? !(sel.id = "window" || sel.id = "self") : sel.id = "window")
+                continue
+            this.by.Add([this.aim = "window" && sel.id = "self" ? "A window kept in a variable" : sel.label])
+            this.byIds.Push(sel.id)
+            if (sel.id = this.step.sel.kind)
+                this.by.Value := this.byIds.Length
+        }
+    }
+
+    TargetChosen() {
+        this.Read()
+        this.others[this.aim] := this.step.sel, this.aim := this.aims[this.target.Value], this.ways := []
+        if this.others.Has(this.aim)
+            this.step.sel := this.others[this.aim]
+        else
+            this.step.sel := NewSelector(this.aim = "element" ? "props" : this.IsWindow(this.step.start) ? "self" : "window")
+        this.FillBy(), this.ShowTarget()
+        if (this.step.sel.kind = "props" && !this.step.sel.rows.Length)
+            this.rowsList.Delete(), this.RowEmpty()
+    }
+
+    IsWindow(name) => IsWindowVar(this.WithBefore(), name)
+
+    ; The function with the "Attach to a window" steps a pick needed.
+    WithBefore() {
+        fn := this.app.fn.Clone(), fn.steps := fn.steps.Clone()
+        fn.steps.Push(this.before*)
+        return fn
     }
 
     ; ---- the table of properties: the boxes under it change the selected row
@@ -393,7 +448,50 @@ class StepEditor {
     Pick() {
         this.Read()
         this.gui.Hide(), this.app.gui.Hide()
-        Picker.Start((el) => this.Picked(el, true))
+        if (this.aim = "window")
+            Picker.Start((hwnd) => this.WindowPicked(hwnd, true), true)
+        else
+            Picker.Start((el) => this.Picked(el, true))
+    }
+
+    WindowMenu() {
+        list := Menu(), wins := OpenWindows()
+        for win in wins
+            list.Add(A_Index "  " StrReplace(UiaKit._Short(win.text, 90), "&", "&&"), ((hwnd, *) => this.WindowPicked(hwnd)).Bind(win.hwnd))
+        if !wins.Length
+            return this.Say("No other window is open.")
+        list.Show()
+    }
+
+    ; Offers the ways to find a window again, and fills in the best one.
+    WindowPicked(hwnd, wasHidden := false) {
+        if wasHidden
+            this.app.gui.Show("NA"), this.gui.Show()
+        if !hwnd
+            return
+        this.Read()
+        try {
+            this.ways := [], name := WinGetTitle(hwnd)
+            if (Catalog.Get(this.step.act).t = 1 && (kept := this.KeptWindow(hwnd)) != "")
+                this.ways.Push({sel: NewSelector("self"), start: kept, text: "the window kept in " kept})
+            for t in SuggestTitles(hwnd) {
+                sel := NewSelector("window"), sel.f.title := t.title
+                this.ways.Push({sel: sel, text: t.text})
+            }
+            if (this.step.act = "start" && Trim(this.step.args.cmd) = "")
+                this.step.args.cmd := WinGetProcessPath(hwnd), this.Load()
+        } catch Error as err
+            return this.Say("That did not work: " err.Message)
+        this.FillWays()
+        this.Say('Window "' name '"')
+    }
+
+    FillWays() {
+        names := []
+        for w in this.ways
+            names.Push(w.text)
+        this.way.Delete(), this.way.Add(names), this.way.Value := 1
+        this.WayChosen()
     }
 
     Picked(el, wasHidden := false) {
@@ -412,11 +510,7 @@ class StepEditor {
             return this.Say("That did not work: " err.Message)
         if !this.ways.Length
             return this.Say("No way was found to find this element again. Try 'Look in the tree'.")
-        names := []
-        for w in this.ways
-            names.Push(w.text)
-        this.way.Delete(), this.way.Add(names), this.way.Value := 1
-        this.WayChosen()
+        this.FillWays()
         text := UiaKit.Name(el) "`nNow it shows: " UiaKit._Short(UiaKit.TextOf(el), 200)
         if this.before.Length
             text .= "`nA step 'Attach to a window' for " this.before[1].args.title " will be added before this one."
@@ -427,7 +521,13 @@ class StepEditor {
         if !this.way.Value
             return
         this.Read()
-        this.step.sel := CloneDeep(this.ways[this.way.Value].sel)
+        way := this.ways[this.way.Value]
+        if (Catalog.Get(this.step.act).t = 1) {
+            this.step.sel := CloneDeep(way.sel)
+            if way.HasOwnProp("start")
+                this.step.start := way.start
+        } else
+            this.step.args.title := way.sel.f.title, this.step.args.match := way.sel.f.match
         this.Load()
     }
 
@@ -440,34 +540,30 @@ class StepEditor {
         if (start != "" && vars.Has(start) && IsObject(vars[start]) && PathDown(vars[start], el))
             return vars[start]
         hwnd := el.WinId
-        steps := this.before.Clone()
-        loop Min(this.index - 1, fn.steps.Length)
-            steps.InsertAt(1, fn.steps[A_Index])
-        for s in steps {
-            if !(s.on && s.out != "" && s.act ~= "^(window|start|browser)$")
-                continue
-            for win in this.WindowsLike(Txt.Value(s.args.title, vars), s.args.match)
-                if (win = hwnd) {
-                    this.step.start := s.out
-                    this.start.Text := s.out
-                    return UIA.ElementFromHandle(hwnd)
-                }
+        if ((kept := this.KeptWindow(hwnd)) != "") {
+            this.step.start := kept
+            this.start.Text := kept
+            return UIA.ElementFromHandle(hwnd)
         }
         new := NewStep("window")
-        new.args.title := "ahk_class " WinGetClass(hwnd) " ahk_exe " WinGetProcessName(hwnd)
+        new.args.title := SuggestTitles(hwnd)[1].title
         new.out := this.app.FreeName("win"), new.note := WinGetTitle(hwnd)
         this.before := [new], this.step.start := new.out
         this.start.Text := new.out
         return vars[new.out] := UIA.ElementFromHandle(hwnd)
     }
 
-    WindowsLike(title, match) {
-        old := A_TitleMatchMode
-        SetTitleMatchMode(UiaKit._Match(match))
-        try
-            return WinGetList(title)
-        finally
-            SetTitleMatchMode(old)
+    ; The variable that a step before this one fills with that window, or "".
+    KeptWindow(hwnd) {
+        steps := this.before.Clone()
+        loop Min(this.index - 1, this.app.fn.steps.Length)
+            steps.InsertAt(1, this.app.fn.steps[A_Index])
+        for s in steps
+            if (s.on && s.out != "" && s.act ~= "^(window|start|browser)$" && Trim(s.args.title) != "")
+                for win in UiaKit._WinList(Txt.Value(Txt.Unescape(s.args.title), this.app.runner.vars), s.args.match)
+                    if (win = hwnd)
+                        return s.out
+        return ""
     }
 
     OpenTree() {
@@ -480,8 +576,11 @@ class StepEditor {
         this.Read()
         try {
             draft := this.Draft(), at := this.DraftIndex()
-            this.app.StartElement(draft, at)
-            target := this.app.runner.Target(draft.steps[at])
+            this.app.Prepare(draft, at)
+            if (Catalog.Get(this.step.act).t = 1)
+                target := this.app.runner.Target(draft.steps[at])
+            else
+                target := UiaBy.Window(Txt.Value(Txt.Unescape(this.step.args.title), this.app.runner.vars), this.step.args.match)
             found := target is UiaBy ? target.All() : [target]
         } catch Error as err
             return this.Say("Not found: " err.Message)

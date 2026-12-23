@@ -502,6 +502,38 @@ TestNames() {
     Eq("a pause has no result", r.value, "")
 }
 
+TestWindows() {
+    at(act, kind, start := "win") {
+        s := NewStep(act, start), s.sel := NewSelector(kind)
+        return AimOf(s, Func1([Step("window", {title: "x", out: "win"}), Step("find", {out: "el"}), s]))
+    }
+    Eq("aim kept window", at("activate", "self"), "window"), Eq("aim title", at("waitExist", "window"), "window")
+    Eq("aim of both, window", at("waitGone", "self"), "window"), Eq("aim of both, element", at("waitGone", "self", "el"), "element")
+    Eq("aim element step", at("setText", "self"), "element"), Eq("aim old step", at("winClose", "props"), "element")
+    Eq("titles", UiaKit.Join(TitleTries("a - Notepad", "Notepad", "notepad.exe"), "|"), "ahk_class Notepad ahk_exe notepad.exe|ahk_exe notepad.exe|a - Notepad ahk_exe notepad.exe|a - Notepad")
+    Eq("titles, changing class", TitleTries("App", "HwndWrapper[App;;1-2]", "app.exe")[1], "ahk_exe app.exe")
+    Eq("titles, dialog", TitleTries("Save as", "#32770", "app.exe")[1], "Save as ahk_exe app.exe")
+    Eq("titles, store app", TitleTries("Calculator", "ApplicationFrameWindow", "ApplicationFrameHost.exe").Length, 2)
+
+    ; a real window, of this script
+    name := "UIA builder test window", g := Gui(, name), here := UiaBy.Window(name, "exact")
+    Eq("window not there", UiaKit.Exists(here), 0), Eq("window gone", UiaKit.IsGone(here), 1), Eq("no windows", here.All().Length, 0)
+    Throws("window wait", () => UiaKit.WindowTitle(here, 100), "Not found within 0.1 s: window UIA builder")
+    SetTimer(() => g.Show("w200 h100 NA"), -200)
+    Eq("window comes", IsObject(UiaKit.WaitExist(here, 5000)), 1), Eq("windows", here.All().Length, 1)
+    Eq("window title", UiaKit.WindowTitle(UiaBy.Window("UIA builder", "starts"), 0), name)
+    UiaKit.MoveWindow(here, 40, 50, , , 0), g.GetPos(&x, &y), Eq("window moved", x "," y, "40,50")
+    UiaKit.SendToWindow(here, "{Shift}", 0)
+    SetTimer(() => g.Destroy(), -200)
+    Eq("window goes", UiaKit.WaitGone(here, 5000), 1)
+
+    s := Step("winClose", {sel: Sel("window", {title: "Care {id}"}), wait: "5000"})
+    fn := Func1([s], {id: "7"})
+    Eq("window code", InStr(Gen.Function(fn), 'UiaKit.CloseWindow(UiaBy.Window("Care " id, "contains"), 5000)') > 0, 1)
+    Eq("window step text", TargetText(s), 'Window "Care {id}"'), Eq("window step is fine", CheckFunction(fn, [fn]).Length, 0)
+    s.sel.f.title := "", Eq("window without title", CheckFunction(fn, [fn])[1].text, "The title of the window to use is empty.")
+}
+
 TestEveryStep() {
     steps := [Step("browser", {out: "web"}), Step("window", {title: "x", out: "win"})]
     for e in Catalog.List {
@@ -577,7 +609,7 @@ TestSaving() {
     Eq("missing parts get defaults", FixStep(old).args.how old.fail old.sel.index, "autostop1")
 }
 
-for test in [TestTexts, TestJson, TestConditions, TestFinding, TestKit, TestWaiting, TestRunning, TestTrying, TestCode, TestChecks, TestNames, TestEveryStep, TestSaving]
+for test in [TestTexts, TestJson, TestConditions, TestFinding, TestKit, TestWaiting, TestRunning, TestTrying, TestCode, TestChecks, TestNames, TestWindows, TestEveryStep, TestSaving]
     try test()
     catch Any as err
         Failures .= "`n" test.Name " stopped: " (err is Error ? err.Message " " err.Extra " (" err.What ", " err.File ":" err.Line ")`n" err.Stack : "?")

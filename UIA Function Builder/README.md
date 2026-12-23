@@ -17,6 +17,8 @@ You need [AutoHotkey v2](https://www.autohotkey.com/). There is nothing else to 
 4. Click **Pick with the mouse**, point at the element and press Ctrl (Esc cancels). The builder
    looks for ways to find that element again and puts the best one first; the list next to
    **Show** has the others. **Look in the tree...** is for elements the mouse can't reach.
+   For a step that works on a window, the same button picks the whole window, and **Open
+   windows...** lists the ones that are open.
 5. Click **Try it now** (F5). It runs just this step and shows what came back. If the step
    needs a window you have not attached to yet, that step is run first.
 6. Click **Add**, and go on with the next step.
@@ -66,9 +68,9 @@ differs from the builder's.
 
 | To | Use the step |
 | --- | --- |
-| Know if something is there | **Check if an element is there** (saves 1 or 0), or **If an element is there** |
-| Wait until it shows | **Wait until an element shows** |
-| Wait until it is gone, such as "Loading" | **Wait until an element disappears** |
+| Know if something is there | **Check if an element or window is there** (saves 1 or 0), or **If an element or window is there** |
+| Wait until it shows | **Wait until an element or window shows** |
+| Wait until it is gone, such as "Loading" | **Wait until an element or window disappears** |
 | Wait for whichever comes first | **Wait for the first of several elements** |
 | Wait until it can be used | **Wait for a state** (enabled, checked, visible and more) |
 | Wait for a value or a change | **Wait until a property has a value**, **Wait until a property changes** |
@@ -78,6 +80,22 @@ differs from the builder's.
 then. `0` looks once and `-1` waits forever. So a click needs no separate wait in front of it.
 **If it fails** says what happens after that: stop with an error, go on, go to the next round of
 the loop, or leave the function.
+
+## An element or a window
+
+**Target** in the step window says what the step works on. It depends on the step:
+
+- Steps for windows, such as **Close a window**, take **A window**.
+- Steps for what is inside a window, such as **Fill in a box**, take **An element**.
+- Steps that make sense for both let you choose: checking, waiting, reading, pressing keys,
+  **Call any UIA pattern method** and more.
+
+A window is found **by its title**, as in AutoHotkey (`Save as ahk_exe notepad.exe`), or it is
+**a window kept in a variable** by an earlier step. By its title needs no **Attach to a window**
+first, so it is handy for pop-ups: wait until the window shows, then close it.
+
+When you pick a window, the list next to **Show** has the ways to find it again. The best one that
+fits only this window comes first; the number of windows is shown when there are more.
 
 ## Ways to find an element
 

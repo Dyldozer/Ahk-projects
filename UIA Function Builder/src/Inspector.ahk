@@ -9,10 +9,12 @@
 class Picker {
     static Active := false
 
-    ; done(el): the element that was picked, or 0.
-    static Start(done) {
+    ; done(el): the element that was picked, or 0. With windows it picks whole
+    ; windows and hands over the number of the window instead.
+    static Start(done, windows := false) {
         if this.Active
             return
+        this.Windows := windows, this.Hwnd := 0
         this.Active := true, this.Done := done, this.El := 0, this.Seen := "", this.Busy := false
         this.Take := (*) => this.Stop(true), this.Leave := (*) => this.Stop(false)
         Hotkey("~*LCtrl", this.Take, "On"), Hotkey("*Escape", this.Leave, "On")
@@ -25,16 +27,21 @@ class Picker {
             return
         this.Busy := true
         try {
-            el := UIA.SmallestElementFromPoint(), r := el.BoundingRectangle
-            seen := r.l "," r.t "," r.r "," r.b
-            try seen .= el.RuntimeId
+            if this.Windows {
+                MouseGetPos(, , &hwnd)
+                el := UIA.ElementFromHandle(hwnd), seen := hwnd
+            } else {
+                el := UIA.SmallestElementFromPoint(), r := el.BoundingRectangle
+                seen := r.l "," r.t "," r.r "," r.b
+                try seen .= el.RuntimeId
+            }
             if this.Active {
                 if (seen != this.Seen) {
                     this.Clear()
-                    this.Seen := seen, this.El := el
+                    this.Seen := seen, this.El := el, this.Hwnd := this.Windows ? hwnd : 0
                     el.Highlight(0)
                 }
-                ToolTip(UiaKit.Name(el) "`nCtrl: take this element    Esc: cancel")
+                ToolTip(UiaKit.Name(el) "`nCtrl: take this " (this.Windows ? "window" : "element") "    Esc: cancel")
             }
         }
         this.Busy := false
@@ -52,12 +59,51 @@ class Picker {
         SetTimer(this.Timer, 0)
         Hotkey("~*LCtrl", "Off"), Hotkey("*Escape", "Off")
         ToolTip(), this.Clear()
-        el := take ? this.El : 0, this.El := 0
+        el := !take ? 0 : this.Windows ? this.Hwnd : this.El, this.El := 0
         this.Done.Call(el)
     }
 }
 
 ; ---------------------------- HOW TO FIND IT AGAIN ---------------------------
+
+; The windows of other programs: [{hwnd, text}].
+OpenWindows() {
+    own := ProcessExist(), out := []
+    for hwnd in WinGetList()
+        try {
+            title := WinGetTitle(hwnd)
+            if (title != "" && WinGetPID(hwnd) != own)
+                out.Push({hwnd: hwnd, text: title "  -  " WinGetProcessName(hwnd)})
+        }
+    return out
+}
+
+; Titles that find a window again, the best first: [{title, text}].
+SuggestTitles(hwnd) {
+    out := [], many := []
+    for title in TitleTries(WinGetTitle(hwnd), WinGetClass(hwnd), WinGetProcessName(hwnd)) {
+        n := UiaKit._WinList(title, "contains").Length
+        (n = 1 ? out : many).Push({title: title, text: title (n = 1 ? "" : "  (" n " windows)")})
+    }
+    out.Push(many*)
+    return out
+}
+
+; Titles often change with the document, and the class of some kinds of programs
+; is another one every time they start. Store apps all share one class and exe.
+TitleTries(title, class, exe) {
+    title := StrReplace(title, "``", "````"), byTitle := [], byClass := []
+    if (title != "")
+        byTitle.Push(title " ahk_exe " exe, title)
+    if (exe = "ApplicationFrameHost.exe" && title != "")
+        return byTitle
+    if !(class ~= "i)^(HwndWrapper|Afx:|ATL:|WindowsForms)")
+        byClass.Push("ahk_class " class " ahk_exe " exe)
+    byClass.Push("ahk_exe " exe)
+    first := class = "#32770" ? byTitle : byClass, last := class = "#32770" ? byClass : byTitle
+    first.Push(last*)
+    return first
+}
 
 ; Ways to find el inside root, the best first: [{sel, text, count}].
 SuggestSelectors(root, el) {
@@ -217,14 +263,9 @@ class Inspector {
     }
 
     ListWindows() {
-        own := ProcessExist(), names := [], this.hwnds := []
-        for hwnd in WinGetList()
-            try {
-                title := WinGetTitle(hwnd)
-                if (title = "" || WinGetPID(hwnd) = own)
-                    continue
-                names.Push(title "  -  " WinGetProcessName(hwnd)), this.hwnds.Push(hwnd)
-            }
+        names := [], this.hwnds := []
+        for win in OpenWindows()
+            names.Push(win.text), this.hwnds.Push(win.hwnd)
         this.wins.Delete(), this.wins.Add(names)
     }
 

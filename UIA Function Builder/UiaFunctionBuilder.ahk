@@ -643,10 +643,14 @@ class BuilderApp {
 
     ; The element a step starts from, making it when that is safe.
     StartElement(fn, i) {
+        this.Prepare(fn, i)
+        return this.runner.Start(fn.steps[i])
+    }
+
+    Prepare(fn, i) {
         UiaKit.StopNow := false
         this.runner.fn := fn, this.runner.UseParams()
         this.runner.Supply(i, Map())
-        return this.runner.Start(fn.steps[i])
     }
 
     ; Tries step i of fn, which may be a draft. Gives {ok, value, text}.

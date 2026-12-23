@@ -457,6 +457,25 @@ NewStep(id, start := "") {
     return step
 }
 
+; Variables that hold a window.
+IsWindowVar(fn, name) {
+    if (name != "")
+        for step in fn.steps
+            if (step.out = name && (step.act ~= "^(window|start|active|browser|forWindow)$" || step.act = "waitExist" && step.sel.kind = "window"))
+                return true
+    return false
+}
+
+; What a step works on: "window" or "element".
+AimOf(step, fn) {
+    e := Catalog.Get(step.act)
+    if (step.sel.kind = "window")
+        return "window"
+    if (step.sel.kind != "self" || e.aim = "element")
+        return "element"
+    return e.aim = "window" || IsWindowVar(fn, step.start) ? "window" : "element"
+}
+
 ; A project file from another version can miss parts: they get their defaults.
 FixStep(step) {
     full := NewStep(step.act)
@@ -588,6 +607,8 @@ TargetText(step) {
             text .= ", the last"
         else if (step.sel.index != 1)
             text .= ", number " step.sel.index
+    } else if (s.id = "window") {
+        text := 'Window "' step.sel.f.title '"' (step.sel.f.match = "contains" ? "" : " (" step.sel.f.match ")")
     } else {
         for f in s.fields
             text .= (A_Index = 1 ? "" : " ") StrReplace(step.sel.f.%f[1]%, "`n", " > ")
@@ -978,6 +999,8 @@ CheckStep(step, known, fn, fns) {
     }
     if (step.act ~= "^(window|windowGone|ifWindow|forWindow|browser)$" && Trim(step.args.title) = "")
         say("The window title is empty.")
+    if (e.t = 1 && step.sel.kind = "window" && Trim(step.sel.f.title) = "")
+        say("The title of the window to use is empty.")
     return out
 }
 

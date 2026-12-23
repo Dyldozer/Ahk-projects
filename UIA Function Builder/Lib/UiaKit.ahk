@@ -151,6 +151,14 @@ class UiaBy {
     static Control(start, classNN) => UiaBy("control " classNN
         , () => UIA.ElementFromHandle(ControlGetHwnd(classNN, "ahk_id " UiaKit.Hwnd(UiaBy._Start(start)))))
 
+    ; A window itself, by its title as in UiaKit.Window.
+    static Window(title, match := "contains") {
+        by := UiaBy("window " title, () => (hwnd := UiaKit._Win(title, match)) ? UIA.ElementFromHandle(hwnd) : 0
+            , () => UiaKit.Windows(title, match))
+        by.Titled := [title, match]          ; lets the window steps go without UIA
+        return by
+    }
+
     static Focused() => UiaBy("the focused element", () => UIA.GetFocusedElement())
 
     static Mouse() => UiaBy("the element under the mouse", () => UIA.SmallestElementFromPoint())
@@ -356,13 +364,9 @@ class UiaKit {
 
     ; Every matching window, for a loop.
     static Windows(title, match := "contains") {
-        old := A_TitleMatchMode, found := []
-        SetTitleMatchMode(UiaKit._Match(match))
-        try {
-            for hwnd in WinGetList(title)
-                try found.Push(UIA.ElementFromHandle(hwnd))
-        } finally
-            SetTitleMatchMode(old)
+        found := []
+        for hwnd in UiaKit._WinList(title, match)
+            try found.Push(UIA.ElementFromHandle(hwnd))
         return found
     }
 
@@ -386,6 +390,15 @@ class UiaKit {
             SetTitleMatchMode(old)
     }
 
+    static _WinList(title, match) {
+        old := A_TitleMatchMode
+        SetTitleMatchMode(UiaKit._Match(match))
+        try
+            return WinGetList(title)
+        finally
+            SetTitleMatchMode(old)
+    }
+
     static _Match(match) {
         static modes := Map("starts", 1, "contains", 2, "exact", 3, "regex", "RegEx")
         if !modes.Has(match)
@@ -400,7 +413,13 @@ class UiaKit {
         return hwnd
     }
 
-    static _WinOf(target, timeout) => "ahk_id " UiaKit.Hwnd(UiaKit.Get(target, timeout))
+    static _WinOf(target, timeout) {
+        if !(target is UiaBy && target.HasOwnProp("Titled"))
+            return "ahk_id " UiaKit.Hwnd(UiaKit.Get(target, timeout))
+        if !(hwnd := UiaKit._WaitWin(target.Titled[1], target.Titled[2], timeout))
+            throw TargetError("Not found" UiaKit._Within(timeout) ": " target.Text, -2)
+        return "ahk_id " hwnd
+    }
 
     static Activate(target, timeout := 5000) {
         win := UiaKit._WinOf(target, timeout)
@@ -592,6 +611,8 @@ class UiaKit {
 
     ; Sends keys to the window without bringing it to the front. Not every app listens.
     static SendToWindow(target, keys, timeout := 5000) {
+        if (target is UiaBy && target.HasOwnProp("Titled"))
+            return ControlSend(keys, , UiaKit._WinOf(target, timeout))
         el := UiaKit.Get(target, timeout)
         ControlSend(keys, , "ahk_id " (el.ControlId || UiaKit.Hwnd(el)))
     }
